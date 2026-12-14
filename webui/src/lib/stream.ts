@@ -1,5 +1,6 @@
 import { api } from "./api.ts";
 import type {
+  AttachedFile,
   ContextLast,
   MessageView,
   QueuedPrompt,
@@ -7,6 +8,7 @@ import type {
   SessionStatus,
   Snapshot,
   ToolCallView,
+  UserInputState,
 } from "./types.ts";
 
 interface StoredEvent {
@@ -48,6 +50,7 @@ export class SessionStream {
   running = false;
   queued = 0;
   queuedMessages: QueuedPrompt[] = [];
+  attachedFiles: AttachedFile[] = [];
   usage = { prompt: 0, completion: 0, total: 0 };
   contextTokens = 0;
   contextBeforeTokens = 0;
@@ -127,6 +130,7 @@ export class SessionStream {
     this.running = meta.running;
     this.queuedMessages = meta.queuedMessages ?? [];
     this.queued = meta.queued;
+    this.attachedFiles = meta.attachedFiles ?? [];
     this.usage = meta.usage;
     this.contextTokens = meta.contextTokens ?? 0;
     this.contextBeforeTokens = meta.contextBeforeTokens ?? 0;
@@ -157,6 +161,7 @@ export class SessionStream {
     this.running = meta.running;
     this.queuedMessages = meta.queuedMessages ?? [];
     this.queued = meta.queued;
+    this.attachedFiles = meta.attachedFiles ?? this.attachedFiles;
     this.usage = meta.usage;
     this.contextTokens = meta.contextTokens ?? 0;
     this.contextBeforeTokens = meta.contextBeforeTokens ?? 0;
@@ -196,6 +201,14 @@ export class SessionStream {
   }
 
   /** Replace one message by id, keeping object identity fresh for memoized rows. */
+  private updateTool(call: ToolCallView) {
+    const owner = this.messages.find((m) => m.toolCalls?.some((t) => t.id === call.id));
+    if (!owner) return;
+    this.update(owner.id, (message) => ({
+      toolCalls: (message.toolCalls ?? []).map((t) => (t.id === call.id ? { ...call } : t)),
+    }));
+  }
+
   private update(id: string, patch: (message: MessageView) => Partial<MessageView>) {
     const message = this.byId.get(id);
     if (!message) return;
@@ -334,12 +347,47 @@ export class SessionStream {
         if (!call) break;
         call.subAgentRunId = payload.runId;
         call.subAgentName = payload.agent;
-        const owner = this.messages.find((m) => m.toolCalls?.some((t) => t.id === call.id));
-        if (owner) {
-          this.update(owner.id, (message) => ({
-            toolCalls: (message.toolCalls ?? []).map((t) => (t.id === call.id ? { ...call } : t)),
-          }));
+        this.updateTool(call);
+        break;
+      }
+      case "attached_files": {
+        const files = (payload.files ?? []) as AttachedFile[];
+        const merged = new Map(this.attachedFiles.map((file) => [file.id, file]));
+        for (const file of files) merged.set(file.id, file);
+        this.attachedFiles = [...merged.values()];
+        const call = this.tools.get(payload.toolCallId);
+        if (call) {
+          call.attachedFiles = files;
+          this.updateTool(call);
         }
+        break;
+      }
+      case "user_input_request": {
+        const call = this.tools.get(payload.toolCallId);
+        if (!call) break;
+        const input: UserInputState = {
+          requestId: payload.requestId,
+          toolCallId: payload.toolCallId,
+          kind: payload.kind,
+          status: "pending",
+          createdAt: payload.createdAt ?? ev.ts,
+          items: payload.items,
+          questions: payload.questions,
+        };
+        call.userInput = input;
+        this.updateTool(call);
+        break;
+      }
+      case "user_input_response": {
+        const call = this.tools.get(payload.toolCallId);
+        if (!call?.userInput) break;
+        call.userInput = {
+          ...call.userInput,
+          status: payload.status,
+          values: payload.values,
+          answers: payload.answers,
+        };
+        this.updateTool(call);
         break;
       }
       case "message_end":

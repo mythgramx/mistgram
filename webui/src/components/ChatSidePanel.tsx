@@ -5,6 +5,8 @@ import {
   Bot,
   Boxes,
   ChevronLeft,
+  Download,
+  Files,
   FolderTree,
   Loader2,
   Palette,
@@ -15,22 +17,25 @@ import {
   SquareTerminal,
   X,
 } from "lucide-react";
-import { api } from "../lib/api.ts";
+import { api, attachedFileUrl, formatBytes } from "../lib/api.ts";
 import { connectGlobal } from "../lib/ws.ts";
 import { SessionStream } from "../lib/stream.ts";
 import type { SessionAssetIds } from "../lib/sessionAssets.ts";
-import type { Artifact, Design, SlideProject, SubAgentRunSummary } from "../lib/types.ts";
+import type { Artifact, AttachedFile, Design, SlideProject, SubAgentRunSummary } from "../lib/types.ts";
 import { ArtifactPreview, ArtifactTypeIcon } from "./ArtifactPreview.tsx";
+import { AttachedFileIcon } from "./AttachedFileIcon.tsx";
+import { AttachedFilePreview } from "./AttachedFilePreview.tsx";
 import { DesignCanvas } from "./DesignCanvas.tsx";
 import { FileBrowser } from "./FileBrowser.tsx";
 import { MessageList } from "./Messages.tsx";
 import { SlideViewer } from "./SlideViewer.tsx";
 import { TerminalPanel } from "./TerminalPanel.tsx";
 
-export type PanelTab = "files" | "artifacts" | "slides" | "design" | "terminal" | "subagents";
+export type PanelTab = "files" | "attached" | "artifacts" | "slides" | "design" | "terminal" | "subagents";
 
 export const PANEL_TABS: { id: PanelTab; label: string; icon: typeof FolderTree }[] = [
   { id: "files", label: "Files", icon: FolderTree },
+  { id: "attached", label: "Attached files", icon: Files },
   { id: "terminal", label: "Terminal", icon: SquareTerminal },
   { id: "artifacts", label: "Artifacts", icon: Boxes },
   { id: "slides", label: "Slides", icon: Presentation },
@@ -451,6 +456,7 @@ function SubAgentLiveView({ run, onClose }: { run: SubAgentRunSummary; onClose: 
           onOpenSlides={() => {}}
           onOpenDesigns={() => {}}
           onOpenArtifacts={() => {}}
+          onOpenAttached={() => {}}
         />
       </div>
     </div>
@@ -528,6 +534,150 @@ function SubAgentsPanel({
   );
 }
 
+function AttachedFilesPanel({
+  sessionId,
+  files,
+  focus,
+  listNonce,
+  onFocusChange,
+}: {
+  sessionId: string;
+  files: AttachedFile[];
+  focus?: { id: string; nonce: number } | null;
+  listNonce?: number;
+  onFocusChange?: (presenting: boolean) => void;
+}) {
+  const [list, setList] = useState<AttachedFile[]>(files);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(focus?.id ?? null);
+  const lastListNonce = useRef(listNonce);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.sessionAttachments(sessionId);
+      setList(res.files);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
+    setList((current) => {
+      const merged = new Map(current.map((file) => [file.id, file]));
+      for (const file of files) merged.set(file.id, file);
+      return [...merged.values()];
+    });
+  }, [files]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!focus?.id) return;
+    setSelectedId(focus.id);
+    setQuery("");
+  }, [focus?.id, focus?.nonce]);
+
+  useEffect(() => {
+    if (lastListNonce.current === listNonce) return;
+    lastListNonce.current = listNonce;
+    setSelectedId(null);
+    setQuery("");
+  }, [listNonce]);
+
+  const selected = list.find((file) => file.id === selectedId) ?? null;
+  const presenting = Boolean(selected);
+
+  useEffect(() => {
+    onFocusChange?.(presenting);
+  }, [onFocusChange, presenting]);
+
+  if (selected) {
+    return (
+      <AttachedFilePreview
+        key={selected.id}
+        file={selected}
+        onBack={() => {
+          setSelectedId(null);
+          onFocusChange?.(false);
+        }}
+      />
+    );
+  }
+
+  const value = query.trim().toLowerCase();
+  const filtered = list.filter(
+    (file) =>
+      !value || file.name.toLowerCase().includes(value) || file.path.toLowerCase().includes(value),
+  );
+
+  return (
+    <div className="panel-stack attached-panel">
+      <div className="panel-toolbar">
+        <span className="panel-toolbar-label">Attached files</span>
+        <span className="artifact-count">{list.length}</span>
+        <button className="icon-btn" onClick={() => void load()} title="Refresh attached files">
+          <RefreshCw size={14} className={loading ? "spin" : undefined} />
+        </button>
+      </div>
+      <div className="search panel-search">
+        <Search size={14} />
+        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search attached files…" />
+        {query && (
+          <button className="icon-btn" onClick={() => setQuery("")} title="Clear search">
+            <X size={12} />
+          </button>
+        )}
+      </div>
+      {error ? (
+        <div className="error-box asset-error">{error}</div>
+      ) : loading && list.length === 0 ? (
+        <PanelLoading label="Loading attached files…" />
+      ) : list.length === 0 ? (
+        <div className="asset-empty">No files attached yet. Ask the agent to attach one with attach_files.</div>
+      ) : filtered.length === 0 ? (
+        <div className="asset-empty">No attached files match your search.</div>
+      ) : (
+        <div className="attached-list">
+          {filtered.map((file) => (
+            <div className="attached-item" key={file.id}>
+              <button
+                type="button"
+                className="attached-item-main"
+                onClick={() => setSelectedId(file.id)}
+                title={`Preview ${file.name}`}
+              >
+                <span className="attached-item-icon" aria-hidden="true">
+                  <AttachedFileIcon name={file.name} size={15} />
+                </span>
+                <span className="attached-item-copy">
+                  <span className="attached-item-name">{file.name}</span>
+                  <span className="attached-item-meta">{formatBytes(file.size)}</span>
+                </span>
+              </button>
+              <a
+                className="icon-btn attached-item-download"
+                href={attachedFileUrl(file.sessionId, file.id, "download")}
+                title={`Download ${file.name}`}
+                aria-label={`Download ${file.name}`}
+              >
+                <Download size={14} />
+              </a>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface Props {
   open: boolean;
   tab: PanelTab;
@@ -538,6 +688,10 @@ interface Props {
   slideFocus?: { id: string; nonce: number } | null;
   designFocus?: { id: string; nonce: number } | null;
   artifactFocus?: { id: string; nonce: number } | null;
+  attachedFocus?: { id: string; nonce: number } | null;
+  attachedFiles?: AttachedFile[];
+  /** Increments when the chat header asks the panel to reveal its current tab directly. */
+  directOpen?: number;
   subAgentFocus?: { id: string; nonce: number } | null;
   subAgentRuns?: SubAgentRunSummary[];
   sessionAssets?: SessionAssetIds;
@@ -556,6 +710,9 @@ export function ChatSidePanel({
   slideFocus,
   designFocus,
   artifactFocus,
+  attachedFocus,
+  attachedFiles = [],
+  directOpen = 0,
   subAgentFocus,
   subAgentRuns = EMPTY_SUB_AGENT_RUNS,
   sessionAssets = EMPTY_SESSION_ASSETS,
@@ -564,15 +721,18 @@ export function ChatSidePanel({
   const [showingMenu, setShowingMenu] = useState(false);
   const [slidesPresenting, setSlidesPresenting] = useState(false);
   const [artifactsPresenting, setArtifactsPresenting] = useState(false);
+  const [attachedPresenting, setAttachedPresenting] = useState(false);
   const [subAgentsPresenting, setSubAgentsPresenting] = useState(false);
   const wasOpen = useRef(open);
   const openToContent = useRef(false);
+  const lastDirectOpen = useRef(directOpen);
   const tabs = subAgentRuns.length
     ? [...PANEL_TABS.slice(0, 2), SUB_AGENT_TAB, ...PANEL_TABS.slice(2)]
     : PANEL_TABS;
   const presenting =
     (tab === "slides" && slidesPresenting) ||
     (tab === "artifacts" && artifactsPresenting) ||
+    (tab === "attached" && attachedPresenting) ||
     (tab === "subagents" && subAgentsPresenting);
   const active = tabs.find((value) => value.id === tab) ?? tabs[0];
   const menuResize = useResizable({
@@ -597,28 +757,40 @@ export function ChatSidePanel({
     if (!open) {
       setSlidesPresenting(false);
       setArtifactsPresenting(false);
+      setAttachedPresenting(false);
       setSubAgentsPresenting(false);
     }
   }, [open]);
 
   useEffect(() => {
     if (!wasOpen.current && open) {
-      const focused = Boolean(slideFocus?.id || artifactFocus?.id || designFocus?.id || subAgentFocus?.id);
+      const focused = Boolean(
+        slideFocus?.id || artifactFocus?.id || attachedFocus?.id || designFocus?.id || subAgentFocus?.id,
+      );
       setShowingMenu(!focused && !openToContent.current);
       openToContent.current = false;
     }
     wasOpen.current = open;
-  }, [open, slideFocus?.id, artifactFocus?.id, designFocus?.id, subAgentFocus?.id]);
+  }, [open, slideFocus?.id, artifactFocus?.id, attachedFocus?.id, designFocus?.id, subAgentFocus?.id]);
 
   useEffect(() => {
-    if (slideFocus?.id || artifactFocus?.id || designFocus?.id || subAgentFocus?.id) setShowingMenu(false);
-  }, [slideFocus?.nonce, artifactFocus?.nonce, designFocus?.nonce, subAgentFocus?.nonce]);
+    if (slideFocus?.id || artifactFocus?.id || attachedFocus?.id || designFocus?.id || subAgentFocus?.id) {
+      setShowingMenu(false);
+    }
+  }, [slideFocus?.nonce, artifactFocus?.nonce, attachedFocus?.nonce, designFocus?.nonce, subAgentFocus?.nonce]);
+
+  useEffect(() => {
+    if (directOpen === lastDirectOpen.current) return;
+    lastDirectOpen.current = directOpen;
+    setShowingMenu(false);
+  }, [directOpen]);
 
   const handleTab = (next: PanelTab) => {
     if (!open) openToContent.current = true;
     setShowingMenu(false);
     if (next !== "slides") setSlidesPresenting(false);
     if (next !== "artifacts") setArtifactsPresenting(false);
+    if (next !== "attached") setAttachedPresenting(false);
     if (next !== "subagents") setSubAgentsPresenting(false);
     onTab(next);
   };
@@ -627,6 +799,7 @@ export function ChatSidePanel({
     setShowingMenu(false);
     setSlidesPresenting(false);
     setArtifactsPresenting(false);
+    setAttachedPresenting(false);
     setSubAgentsPresenting(false);
     onToggle();
   };
@@ -635,6 +808,7 @@ export function ChatSidePanel({
     setShowingMenu(true);
     setSlidesPresenting(false);
     setArtifactsPresenting(false);
+    setAttachedPresenting(false);
     setSubAgentsPresenting(false);
     onToggle();
   };
@@ -719,6 +893,15 @@ export function ChatSidePanel({
           )}
           <div className={`side-panel-body${presenting ? " presenting" : ""}${tab === "terminal" ? " terminal-body" : ""}`}>
             {tab === "files" && <FileBrowser root={workspace} />}
+            {tab === "attached" && (
+              <AttachedFilesPanel
+                sessionId={sessionId}
+                files={attachedFiles}
+                focus={attachedFocus}
+                listNonce={directOpen}
+                onFocusChange={setAttachedPresenting}
+              />
+            )}
             {tab === "terminal" && <TerminalPanel sessionId={sessionId} workspace={workspace} />}
             {tab === "artifacts" && (
               <ArtifactsPanel

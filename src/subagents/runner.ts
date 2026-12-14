@@ -229,6 +229,7 @@ async function executeCalls(
       contextWindow: run.contextWindow,
     },
     onProgress: (chunk, stream) => run.toolProgress(call.id, stream, chunk),
+    emit: (event) => run.emit(event),
   });
 
   const out: ToolExecution[] = [];

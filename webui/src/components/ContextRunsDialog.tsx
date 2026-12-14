@@ -118,6 +118,7 @@ function ContextRunLive({ run, onRefresh }: { run: ContextRunSummary; onRefresh:
           onOpenSlides={() => {}}
           onOpenDesigns={() => {}}
           onOpenArtifacts={() => {}}
+          onOpenAttached={() => {}}
         />
       </div>
     </div>

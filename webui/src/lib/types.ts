@@ -16,6 +16,100 @@ export interface QueuedPrompt {
   createdAt: number;
 }
 
+export interface AttachedFile {
+  id: string;
+  sessionId: string;
+  path: string;
+  name: string;
+  size: number;
+  mime: string;
+  createdAt: number;
+}
+
+export type AttachedPreviewKind =
+  | "image"
+  | "video"
+  | "audio"
+  | "pdf"
+  | "html"
+  | "markdown"
+  | "csv"
+  | "excel"
+  | "text"
+  | "code"
+  | "zip"
+  | "pptx"
+  | "unsupported";
+
+export interface AttachedSheet {
+  name: string;
+  rows: string[][];
+}
+
+export interface AttachedZipEntry {
+  name: string;
+  size: number;
+  directory: boolean;
+}
+
+export interface AttachedSlide {
+  number: number;
+  texts: string[];
+}
+
+export interface AttachedPreview {
+  file: AttachedFile;
+  kind: AttachedPreviewKind;
+  mime: string;
+  raw: boolean;
+  language?: string;
+  content?: string;
+  sheets?: AttachedSheet[];
+  entries?: AttachedZipEntry[];
+  slides?: AttachedSlide[];
+  note?: string;
+}
+
+export type UserInputKind = "form" | "questions";
+export type UserInputStatus = "pending" | "submitted" | "rejected" | "skipped" | "timeout" | "cancelled";
+
+export interface UserInputItem {
+  request: string;
+  placeholder: string;
+}
+
+export interface UserInputQuestion {
+  question: string;
+  context: string;
+  options: string[];
+}
+
+export interface UserInputValue {
+  index: number;
+  request: string;
+  value: string;
+  rejected?: boolean;
+}
+
+export interface UserInputAnswer {
+  index: number;
+  question: string;
+  answer: string;
+  skipped?: boolean;
+}
+
+export interface UserInputState {
+  requestId: string;
+  toolCallId: string;
+  kind: UserInputKind;
+  status: UserInputStatus;
+  createdAt: number;
+  items?: UserInputItem[];
+  questions?: UserInputQuestion[];
+  values?: UserInputValue[];
+  answers?: UserInputAnswer[];
+}
+
 export interface ToolCallView {
   id: string;
   name: string;
@@ -25,6 +119,8 @@ export interface ToolCallView {
   durationMs?: number;
   subAgentRunId?: string;
   subAgentName?: string;
+  attachedFiles?: AttachedFile[];
+  userInput?: UserInputState;
 }
 
 export interface MessageView {
@@ -76,6 +172,7 @@ export interface SessionMeta {
   running: boolean;
   queued: number;
   queuedMessages: QueuedPrompt[];
+  attachedFiles?: AttachedFile[];
 }
 
 export interface Snapshot {

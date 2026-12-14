@@ -9,6 +9,9 @@ export const SUB_AGENT_BLOCKED_TOOLS = new Set([
   "show_artifact_to_user",
   "present_design",
   "present_slides",
+  "attach_files",
+  "ask_for_something",
+  "ask_question_to_user",
 ]);
 
 export interface AssignableTool {

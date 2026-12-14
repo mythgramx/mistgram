@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { SubAgentRuntime } from "../subagents/types.ts";
+import type { AgentEvent } from "../session/events.ts";
 
 export interface ToolModelInfo {
   vision?: boolean | null;
@@ -23,6 +24,8 @@ export interface ToolContext {
   subAgents?: SubAgentRuntime;
   /** Native tool call id, so long-running tools can link their own progress views. */
   toolCallId?: string;
+  /** Emit a session event (attached files, interactive user-input requests). */
+  emit?: (event: AgentEvent) => void;
 }
 
 export interface ToolResult {

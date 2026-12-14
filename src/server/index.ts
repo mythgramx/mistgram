@@ -26,6 +26,7 @@ import { workspaceRouter } from "./routes/workspace.ts";
 import { handleTerminalSocket } from "./terminal.ts";
 import { ensureSkillsStore } from "../skills/index.ts";
 import { ensureArtifactsStore } from "../artifacts/index.ts";
+import { ensureAttachedFilesStore } from "../attachments/index.ts";
 import { ensureSlidesStore } from "../slides/index.ts";
 import { ensureDesignsStore } from "../designs/index.ts";
 import { ensureSubAgentStore } from "../subagents/store.ts";
@@ -72,6 +73,7 @@ function isSameOriginRequest(req: IncomingMessage): boolean {
 async function main() {
   ensureDatadir();
   const skills = await ensureSkillsStore();
+  await ensureAttachedFilesStore();
   const [artifacts, slideProjects, designs] = await Promise.all([
     ensureArtifactsStore(),
     ensureSlidesStore(),

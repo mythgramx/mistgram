@@ -1,4 +1,46 @@
+import type { AttachedFileRecord } from "../attachments/index.ts";
+
 export type SessionStatus = "idle" | "running" | "waiting" | "error" | "interrupted" | "aborted";
+
+export type UserInputKind = "form" | "questions";
+export type UserInputStatus = "pending" | "submitted" | "rejected" | "skipped" | "timeout" | "cancelled";
+
+export interface UserInputItem {
+  request: string;
+  placeholder: string;
+}
+
+export interface UserInputQuestion {
+  question: string;
+  context: string;
+  options: string[];
+}
+
+export interface UserInputValue {
+  index: number;
+  request: string;
+  value: string;
+  rejected?: boolean;
+}
+
+export interface UserInputAnswer {
+  index: number;
+  question: string;
+  answer: string;
+  skipped?: boolean;
+}
+
+export interface UserInputState {
+  requestId: string;
+  toolCallId: string;
+  kind: UserInputKind;
+  status: UserInputStatus;
+  createdAt: number;
+  items?: UserInputItem[];
+  questions?: UserInputQuestion[];
+  values?: UserInputValue[];
+  answers?: UserInputAnswer[];
+}
 
 export interface Attachment {
   id: string;
@@ -48,6 +90,24 @@ export type AgentEvent =
   | { type: "tool_progress"; toolCallId: string; stream: "stdout" | "stderr"; chunk: string }
   | { type: "tool_result"; toolCallId: string; name: string; output: string; isError: boolean; durationMs: number }
   | { type: "subagent_run"; toolCallId: string; runId: string; agent: string }
+  | { type: "attached_files"; toolCallId: string; files: AttachedFileRecord[] }
+  | {
+      type: "user_input_request";
+      requestId: string;
+      toolCallId: string;
+      kind: UserInputKind;
+      createdAt: number;
+      items?: UserInputItem[];
+      questions?: UserInputQuestion[];
+    }
+  | {
+      type: "user_input_response";
+      requestId: string;
+      toolCallId: string;
+      status: Exclude<UserInputStatus, "pending">;
+      values?: UserInputValue[];
+      answers?: UserInputAnswer[];
+    }
   | { type: "message_end"; messageId: string; finishReason?: string | null }
   | { type: "retry"; userMessageId: string }
   | { type: "queue"; items: QueuedPrompt[] }
@@ -130,6 +190,8 @@ export interface ToolCallView {
   durationMs?: number;
   subAgentRunId?: string;
   subAgentName?: string;
+  attachedFiles?: AttachedFileRecord[];
+  userInput?: UserInputState;
 }
 
 export interface MessageView {
@@ -328,6 +390,35 @@ export function materialize(events: { seq: number; type: string; data: string; t
         if (view) {
           view.subAgentRunId = payload.runId;
           view.subAgentName = payload.agent;
+        }
+        break;
+      }
+      case "attached_files": {
+        const view = toolIndex.get(payload.toolCallId);
+        if (view) view.attachedFiles = payload.files ?? [];
+        break;
+      }
+      case "user_input_request": {
+        const view = toolIndex.get(payload.toolCallId);
+        if (view) {
+          view.userInput = {
+            requestId: payload.requestId,
+            toolCallId: payload.toolCallId,
+            kind: payload.kind,
+            status: "pending",
+            createdAt: payload.createdAt ?? ev.ts,
+            items: payload.items,
+            questions: payload.questions,
+          };
+        }
+        break;
+      }
+      case "user_input_response": {
+        const view = toolIndex.get(payload.toolCallId);
+        if (view?.userInput) {
+          view.userInput.status = payload.status;
+          view.userInput.values = payload.values;
+          view.userInput.answers = payload.answers;
         }
         break;
       }

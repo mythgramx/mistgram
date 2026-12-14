@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { History, Maximize2, PanelRight, UserRound } from "lucide-react";
+import { Files, History, Maximize2, PanelRight, UserRound } from "lucide-react";
 import { api } from "../lib/api.ts";
 import { connectGlobal } from "../lib/ws.ts";
 import { SessionStream } from "../lib/stream.ts";
@@ -51,6 +51,8 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
   const [panelSlideFocus, setPanelSlideFocus] = useState<{ id: string; nonce: number } | null>(null);
   const [panelDesignFocus, setPanelDesignFocus] = useState<{ id: string; nonce: number } | null>(null);
   const [panelArtifactFocus, setPanelArtifactFocus] = useState<{ id: string; nonce: number } | null>(null);
+  const [panelAttachedFocus, setPanelAttachedFocus] = useState<{ id: string; nonce: number } | null>(null);
+  const [panelDirectOpen, setPanelDirectOpen] = useState(0);
   const [panelSubAgentFocus, setPanelSubAgentFocus] = useState<{ id: string; nonce: number } | null>(null);
   const [subAgentRuns, setSubAgentRuns] = useState<SubAgentRunSummary[]>([]);
   const [contextRuns, setContextRuns] = useState<ContextRunSummary[]>([]);
@@ -100,6 +102,15 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
   const stream = streamRef.current;
   const title = stream?.title || "New chat";
   const focusMessageId = (location.state as { focusMessageId?: string } | null)?.focusMessageId ?? null;
+  const focusAttachedId = (location.state as { focusAttached?: string } | null)?.focusAttached ?? null;
+
+  useEffect(() => {
+    if (embedded || !focusAttachedId) return;
+    setPanelAttachedFocus((previous) => ({ id: focusAttachedId, nonce: (previous?.nonce ?? 0) + 1 }));
+    setPanelTab("attached");
+    setPanelOpen(true);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [embedded, focusAttachedId, location.pathname, navigate]);
 
   const drafted = useRef(false);
   useEffect(() => {
@@ -218,6 +229,23 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
     }
     setPanelArtifactFocus((previous) => ({ id: artifactId, nonce: (previous?.nonce ?? 0) + 1 }));
     setPanelTab("artifacts");
+    setPanelOpen(true);
+  };
+
+  const openAttached = (fileId: string) => {
+    if (embedded) {
+      navigate(`/chat/session=${id}`, { state: { focusAttached: fileId } });
+      return;
+    }
+    setPanelAttachedFocus((previous) => ({ id: fileId, nonce: (previous?.nonce ?? 0) + 1 }));
+    setPanelTab("attached");
+    setPanelOpen(true);
+  };
+
+  const openAttachedPanel = () => {
+    setPanelAttachedFocus(null);
+    setPanelTab("attached");
+    setPanelDirectOpen((value) => value + 1);
     setPanelOpen(true);
   };
 
@@ -430,6 +458,19 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
         ) : (
           <>
             <button
+              className={`icon-btn files-btn${panelOpen && panelTab === "attached" ? " active" : ""}`}
+              onClick={openAttachedPanel}
+              title="Attached files"
+              aria-label="Attached files"
+            >
+              <Files size={16} />
+              {(stream?.attachedFiles?.length ?? 0) > 0 && (
+                <span className="files-count" aria-hidden="true">
+                  {stream?.attachedFiles?.length}
+                </span>
+              )}
+            </button>
+            <button
               className={`icon-btn context-runs-btn${contextOpen ? " active" : ""}`}
               onClick={() => {
                 refreshContextRuns();
@@ -501,11 +542,13 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
         streamingId={streamingId}
         busy={Boolean(busy)}
         loading={stream?.loading ?? true}
+        sessionId={id}
         focusMessageId={focusMessageId}
         onRetry={() => void retry()}
         onOpenSlides={openSlides}
         onOpenDesigns={openDesign}
         onOpenArtifacts={openArtifact}
+        onOpenAttached={openAttached}
         onOpenSubAgent={openSubAgent}
       />
 
@@ -552,6 +595,9 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
             slideFocus={panelSlideFocus}
             designFocus={panelDesignFocus}
             artifactFocus={panelArtifactFocus}
+            attachedFocus={panelAttachedFocus}
+            attachedFiles={stream?.attachedFiles ?? []}
+            directOpen={panelDirectOpen}
             subAgentFocus={panelSubAgentFocus}
             subAgentRuns={subAgentRuns}
             sessionAssets={sessionAssets}

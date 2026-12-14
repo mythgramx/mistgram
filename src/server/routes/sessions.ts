@@ -3,7 +3,10 @@ import { manager } from "../../session/manager.ts";
 import { streamSession } from "../sse.ts";
 import { repo } from "../../db/repo.ts";
 import { ensureDir } from "../fsutil.ts";
-import type { Attachment } from "../../session/events.ts";
+import { buildAttachedPreview } from "../../attachments/preview.ts";
+import { getAttachedFile, listAttachedFiles } from "../../attachments/index.ts";
+import { respondToUserInput } from "../../interaction/index.ts";
+import type { Attachment, UserInputAnswer, UserInputValue } from "../../session/events.ts";
 
 export const sessionsRouter = Router();
 
@@ -69,6 +72,63 @@ sessionsRouter.post("/:id/unarchive", async (req, res, next) => {
     const session = await manager.setArchived(req.params.id, false);
     if (!session) return res.status(404).json({ error: "Session not found" });
     res.json({ session });
+  } catch (err) {
+    next(err);
+  }
+});
+
+sessionsRouter.get("/:id/attachments", async (req, res, next) => {
+  try {
+    res.json({ files: await listAttachedFiles(req.params.id) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+sessionsRouter.get("/:id/attachments/:attachmentId", async (req, res) => {
+  try {
+    const file = await getAttachedFile(req.params.id, req.params.attachmentId);
+    res.json(await buildAttachedPreview(file));
+  } catch (err) {
+    const message = (err as Error).message;
+    res.status(/not found/i.test(message) ? 404 : 400).json({ error: message });
+  }
+});
+
+sessionsRouter.get("/:id/attachments/:attachmentId/raw", async (req, res) => {
+  try {
+    const file = await getAttachedFile(req.params.id, req.params.attachmentId);
+    res.setHeader("Content-Type", file.mime);
+    res.setHeader("Content-Disposition", `inline; filename="${encodeURIComponent(file.name)}"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.sendFile(file.path, { dotfiles: "allow" });
+  } catch (err) {
+    const message = (err as Error).message;
+    res.status(/not found/i.test(message) ? 404 : 400).json({ error: message });
+  }
+});
+
+sessionsRouter.get("/:id/attachments/:attachmentId/download", async (req, res) => {
+  try {
+    const file = await getAttachedFile(req.params.id, req.params.attachmentId);
+    res.download(file.path, file.name, { dotfiles: "allow" });
+  } catch (err) {
+    const message = (err as Error).message;
+    res.status(/not found/i.test(message) ? 404 : 400).json({ error: message });
+  }
+});
+
+sessionsRouter.post("/:id/input/:requestId", async (req, res, next) => {
+  try {
+    const action = String(req.body?.action ?? "");
+    const values = Array.isArray(req.body?.values) ? (req.body.values as UserInputValue[]) : undefined;
+    const answers = Array.isArray(req.body?.answers) ? (req.body.answers as UserInputAnswer[]) : undefined;
+    const status =
+      action === "submit" ? "submitted" : action === "reject" ? "rejected" : action === "skip" ? "skipped" : null;
+    if (!status) return res.status(400).json({ error: "action must be submit, reject or skip" });
+    const ok = respondToUserInput(req.params.id, req.params.requestId, { status, values, answers });
+    if (!ok) return res.status(404).json({ error: "This input request is no longer active." });
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

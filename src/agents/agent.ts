@@ -10,6 +10,7 @@ import { streamWithDegradation } from "./stream.ts";
 import { createSubAgentRuntime } from "../subagents/runtime.ts";
 import type { SubAgentRuntime } from "../subagents/types.ts";
 import { loadContextSettings, manageContext, type ContextSettings } from "../context/index.ts";
+import { cancelSessionUserInputs } from "../interaction/index.ts";
 
 const log = createLogger("agent");
 
@@ -108,6 +109,7 @@ export class Agent {
       }
     } finally {
       session.running = false;
+      cancelSessionUserInputs(session.id);
       session.flushDeltas();
       killSessionShells(session.id);
     }
@@ -308,6 +310,7 @@ export class Agent {
       onProgress: (chunk, stream) => session.toolProgress(call.id, stream, chunk),
       subAgents: this.runtime(),
       toolCallId: call.id,
+      emit: (event) => session.emit(event),
     });
 
     const allReadOnly = calls.every((c) => getTool(c.name)?.readOnly);

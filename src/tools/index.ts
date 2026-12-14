@@ -26,6 +26,9 @@ import { presentDesignTool } from "./present_design/tool.ts";
 import { createSubAgentTool } from "./create_sub_agent/tool.ts";
 import { callSubAgentsTool } from "./call_sub_agents/tool.ts";
 import { listSubAgentsTool } from "./list_sub_agents/tool.ts";
+import { attachFilesTool } from "./attach_files/tool.ts";
+import { askForSomethingTool } from "./ask_for_something/tool.ts";
+import { askQuestionToUserTool } from "./ask_question_to_user/tool.ts";
 
 export const ALL_TOOLS: ToolDef[] = [
   fileWrite,
@@ -53,6 +56,9 @@ export const ALL_TOOLS: ToolDef[] = [
   createSubAgentTool,
   callSubAgentsTool,
   listSubAgentsTool,
+  attachFilesTool,
+  askForSomethingTool,
+  askQuestionToUserTool,
 ] as ToolDef[];
 
 const byName = new Map(ALL_TOOLS.map((t) => [t.name, t]));

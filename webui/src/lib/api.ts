@@ -1,6 +1,8 @@
 import type {
   Artifact,
   ArtifactsResponse,
+  AttachedFile,
+  AttachedPreview,
   Attachment,
   ContextRunSummary,
   CustomAgentDetail,
@@ -15,6 +17,8 @@ import type {
   QueuedPrompt,
   SearchResult,
   SessionMeta,
+  UserInputAnswer,
+  UserInputValue,
   SessionSummary,
   SettingsResponse,
   Skill,
@@ -78,6 +82,20 @@ export const api = {
     request<{ query: string; results: SearchResult[] }>(
       `/search?q=${encodeURIComponent(q)}${sessionId ? `&session=${encodeURIComponent(sessionId)}` : ""}`,
     ),
+  sessionAttachments: (id: string) => request<{ files: AttachedFile[] }>(`/sessions/${id}/attachments`),
+  attachedPreview: (sessionId: string, fileId: string) =>
+    request<AttachedPreview>(
+      `/sessions/${sessionId}/attachments/${encodeURIComponent(fileId)}`,
+    ),
+  respondToInput: (
+    sessionId: string,
+    requestId: string,
+    body: { action: "submit" | "reject" | "skip"; values?: UserInputValue[]; answers?: UserInputAnswer[] },
+  ) =>
+    request<{ ok: boolean }>(`/sessions/${sessionId}/input/${encodeURIComponent(requestId)}`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 
   skills: () => request<SkillsResponse>("/skills"),
   skill: (name: string) => request<SkillDetail>(`/skills/${encodeURIComponent(name)}`),
@@ -249,6 +267,10 @@ export const api = {
     return data;
   },
 };
+
+export function attachedFileUrl(sessionId: string, fileId: string, mode: "raw" | "download" = "raw"): string {
+  return `/api/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(fileId)}/${mode}`;
+}
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

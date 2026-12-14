@@ -9,9 +9,46 @@ import { materialize, eventsToConversation, readContextState, type Attachment, t
 import { killSessionShells } from "../tools/index.ts";
 import { createLogger } from "../util/logger.ts";
 import { getCustomAgent, readCustomAgentPrompt } from "../customagents/store.ts";
+import {
+  copyAttachedFiles,
+  deleteSessionAttachedFiles,
+  listAttachedFiles,
+  type AttachedFileSeed,
+} from "../attachments/index.ts";
+import { cancelSessionUserInputs } from "../interaction/index.ts";
 import type { ModelInfo } from "../providers/types.ts";
 
 const log = createLogger("manager");
+
+function attachedSeedsFromEvents(events: { type: string; data: unknown }[]): AttachedFileSeed[] {
+  const seeds = new Map<string, AttachedFileSeed>();
+  for (const event of events) {
+    if (event.type !== "attached_files") continue;
+    let data: unknown = event.data;
+    if (typeof data === "string") {
+      try {
+        data = JSON.parse(data);
+      } catch {
+        continue;
+      }
+    }
+    if (!data || typeof data !== "object") continue;
+    const files = (data as { files?: unknown }).files;
+    if (!Array.isArray(files)) continue;
+    for (const file of files) {
+      if (!file || typeof file !== "object") continue;
+      const value = file as { id?: unknown; path?: unknown; createdAt?: unknown };
+      if (typeof value.id !== "string" || typeof value.path !== "string" || !value.path) continue;
+      seeds.set(value.id, {
+        id: value.id,
+        path: value.path,
+        ...(typeof value.createdAt === "number" ? { createdAt: value.createdAt } : {}),
+      });
+    }
+  }
+  return [...seeds.values()];
+}
+
 const FLUSH_INTERVAL_MS = 2000;
 const SNAPSHOT_EVENT_LIMIT = 500_000;
 
@@ -43,6 +80,7 @@ class SessionManager {
     const session = new AgentSession(row);
     const events = await repo.getEvents(id, 0, SNAPSHOT_EVENT_LIMIT);
     session.conversation = eventsToConversation(events);
+    session.attachedFiles = await listAttachedFiles(id);
     session.applyContextState(readContextState(events));
     return this.attach(session);
   }
@@ -110,6 +148,7 @@ class SessionManager {
     session.archived = archived;
     session.updatedAt = Date.now();
     await repo.updateSession(id, { archived: archived ? 1 : 0 });
+    session.attachedFiles = await listAttachedFiles(id);
     await this.broadcastList();
     return session.snapshot();
   }
@@ -327,6 +366,7 @@ class SessionManager {
   async snapshot(id: string) {
     const session = await this.getOrLoad(id);
     if (!session) return null;
+    session.attachedFiles = await listAttachedFiles(id);
     const cached = this.snapshotCache.get(id);
     let messages: MessageView[];
     if (cached && cached.seq === session.seq) {
@@ -342,6 +382,7 @@ class SessionManager {
   async abort(id: string) {
     const session = await this.getOrLoad(id);
     if (!session) return false;
+    cancelSessionUserInputs(id);
     session.abort();
     killSessionShells(id);
     session.setStatus("aborted");
@@ -406,6 +447,7 @@ class SessionManager {
     await this.flushSession(source, true);
 
     const events = await repo.getEvents(id, 0, SNAPSHOT_EVENT_LIMIT);
+    const sourceAttachments = await listAttachedFiles(id);
     const newId = newSessionId();
     const title = `Fork of ${source.title}`;
     await repo.createSession({
@@ -428,9 +470,15 @@ class SessionManager {
       );
     }
 
+    await copyAttachedFiles(
+      newId,
+      sourceAttachments.map((file) => ({ id: file.id, path: file.path, createdAt: file.createdAt })),
+    );
+
     const row = (await repo.getSession(newId))!;
     const session = this.attach(new AgentSession(row));
     session.conversation = eventsToConversation(events);
+    session.attachedFiles = await listAttachedFiles(newId);
     session.seq = lastSeq;
     session.persistedSeq = lastSeq;
     publish({ type: "session_created", sessionId: newId });
@@ -566,9 +614,12 @@ class SessionManager {
       });
     }
 
+    await copyAttachedFiles(id, attachedSeedsFromEvents(rows));
+
     const row = (await repo.getSession(id))!;
     const session = this.attach(new AgentSession(row));
     session.conversation = eventsToConversation(rows);
+    session.attachedFiles = await listAttachedFiles(id);
     session.seq = rows.length;
     session.persistedSeq = rows.length;
     publish({ type: "session_created", sessionId: id });
@@ -621,6 +672,7 @@ class SessionManager {
       }
     }
     if (Object.keys(dbPatch).length) await repo.updateSession(id, dbPatch);
+    session.attachedFiles = await listAttachedFiles(id);
     await this.flushSession(session).catch(() => {});
     await this.broadcastList();
     return session.snapshot();
@@ -632,7 +684,9 @@ class SessionManager {
     killSessionShells(id);
     this.sessions.delete(id);
     this.snapshotCache.delete(id);
+    cancelSessionUserInputs(id);
     await repo.deleteSession(id);
+    await deleteSessionAttachedFiles(id);
     publish({ type: "session_deleted", sessionId: id });
     await this.broadcastList();
     return true;

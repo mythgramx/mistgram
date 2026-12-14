@@ -1,5 +1,6 @@
 import { newId } from "../util/ids.ts";
 import type { ChatMessage } from "../providers/types.ts";
+import type { AttachedFileRecord } from "../attachments/index.ts";
 import type {
   Attachment,
   AgentEvent,
@@ -42,6 +43,7 @@ export class AgentSession {
   persistedSeq = 0;
   pending: StoredEvent[] = [];
   conversation: ChatMessage[] = [];
+  attachedFiles: AttachedFileRecord[] = [];
   usage = { prompt: 0, completion: 0, total: 0 };
   /** Estimated tokens in the most recent model request (system + tools + conversation). */
   contextTokens = 0;
@@ -366,6 +368,7 @@ export class AgentSession {
       running: this.running,
       queued: this.queue.length,
       queuedMessages: this.queueSnapshot(),
+      attachedFiles: this.attachedFiles,
     };
   }
 }

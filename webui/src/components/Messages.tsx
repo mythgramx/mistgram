@@ -11,7 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { getClassWithColor } from "file-icons-js";
-import type { Artifact, Design, MessageView, SlideProject, ToolCallView } from "../lib/types.ts";
+import type { Artifact, AttachedFile, Design, MessageView, SlideProject, ToolCallView } from "../lib/types.ts";
 import { api } from "../lib/api.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { requestOpenSubAgent } from "../lib/subAgentBus.ts";
@@ -51,6 +51,8 @@ import {
 } from "lucide-react";
 import { Logo } from "./Logo.tsx";
 import { ArtifactTypeIcon } from "./ArtifactPreview.tsx";
+import { AttachedFileCards } from "./AttachedFileCards.tsx";
+import { UserInputCard } from "./UserInputCard.tsx";
 
 function prettyArgs(args: string): string {
   try {
@@ -297,7 +299,7 @@ function toolPresentation(call: ToolCallView): { target: ReactNode; metric: Reac
   }
 }
 
-const ToolCall = memo(function ToolCall({ call }: { call: ToolCallView }) {
+const ToolCall = memo(function ToolCall({ call, sessionId }: { call: ToolCallView; sessionId?: string }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   const running = call.status === "running";
@@ -338,6 +340,7 @@ const ToolCall = memo(function ToolCall({ call }: { call: ToolCallView }) {
           </button>
         </div>
       )}
+      {call.userInput && sessionId && <UserInputCard sessionId={sessionId} input={call.userInput} />}
       {open && (
         <div className="tool-detail" id={bodyId}>
           <div className="tool-detail-meta">
@@ -360,8 +363,8 @@ const ToolCall = memo(function ToolCall({ call }: { call: ToolCallView }) {
   );
 });
 
-const ToolBlock = memo(function ToolBlock({ call }: { call: ToolCallView }) {
-  return <ToolCall call={call} />;
+const ToolBlock = memo(function ToolBlock({ call, sessionId }: { call: ToolCallView; sessionId?: string }) {
+  return <ToolCall call={call} sessionId={sessionId} />;
 });
 
 const SlidePresentationCard = memo(function SlidePresentationCard({
@@ -870,7 +873,15 @@ function summarizeBlocks(blocks: TimelineBlock[]): string {
  * collapse into a disclosure that reads "Working for 3s" while live and an activity summary once
  * the answer starts streaming.
  */
-const Timeline = memo(function Timeline({ blocks, active }: { blocks: TimelineBlock[]; active: boolean }) {
+const Timeline = memo(function Timeline({
+  blocks,
+  active,
+  sessionId,
+}: {
+  blocks: TimelineBlock[];
+  active: boolean;
+  sessionId?: string;
+}) {
   const [open, setOpen] = useState(active);
   const [now, setNow] = useState(() => Date.now());
   const wasActive = useRef(active);
@@ -893,7 +904,7 @@ const Timeline = memo(function Timeline({ blocks, active }: { blocks: TimelineBl
     const block = blocks[0];
     return (
       <div className="timeline-single" data-message-id={block.message.id}>
-        {block.kind === "thought" ? <Thought message={block.message} /> : <ToolBlock call={block.call} />}
+        {block.kind === "thought" ? <Thought message={block.message} /> : <ToolBlock call={block.call} sessionId={sessionId} />}
       </div>
     );
   }
@@ -921,7 +932,7 @@ const Timeline = memo(function Timeline({ blocks, active }: { blocks: TimelineBl
           <div className="timeline-content">
             {blocks.map((block) => (
               <div className="timeline-block" key={block.key} data-message-id={block.message.id}>
-                {block.kind === "thought" ? <Thought message={block.message} /> : <ToolBlock call={block.call} />}
+                {block.kind === "thought" ? <Thought message={block.message} /> : <ToolBlock call={block.call} sessionId={sessionId} />}
               </div>
             ))}
           </div>
@@ -1310,6 +1321,17 @@ function presentedArtifactIds(messages: MessageView[]): string[] {
   return [...ids];
 }
 
+/** Files attached by attach_files calls in this turn, deduped by attachment id. */
+function attachedFilesForTurn(messages: MessageView[]): AttachedFile[] {
+  const files = new Map<string, AttachedFile>();
+  for (const message of messages) {
+    for (const call of message.toolCalls ?? []) {
+      for (const file of call.attachedFiles ?? []) files.set(file.id, file);
+    }
+  }
+  return [...files.values()];
+}
+
 /** Split a turn into text answers and the runs of reasoning/tool blocks that precede each one. */
 function buildTurnItems(messages: MessageView[]): TurnItem[] {
   const items: TurnItem[] = [];
@@ -1338,22 +1360,26 @@ function AssistantTurn({
   user,
   active,
   streamingId,
+  sessionId,
   canRetry,
   onRetry,
   onOpenSlides,
   onOpenDesigns,
   onOpenArtifacts,
+  onOpenAttached,
   onOpenSubAgents,
 }: {
   messages: MessageView[];
   user?: MessageView;
   active: boolean;
   streamingId: string | null;
+  sessionId?: string;
   canRetry?: boolean;
   onRetry?: () => void;
   onOpenSlides: (projectId: string) => void;
   onOpenDesigns: (designId: string) => void;
   onOpenArtifacts: (artifactId: string) => void;
+  onOpenAttached: (fileId: string) => void;
   onOpenSubAgents: (runId: string) => void;
 }) {
   const [metaOpen, setMetaOpen] = useState(false);
@@ -1380,6 +1406,7 @@ function AssistantTurn({
   const slideProjects = presentedProjectIds(visible);
   const designIds = presentedDesignIds(visible);
   const artifactIds = presentedArtifactIds(visible);
+  const attachedFiles = attachedFilesForTurn(visible);
   const subAgentRuns = subAgentCalls(visible);
   const lastItem = items[items.length - 1];
   const activeGroup = active && lastItem?.blocks ? lastItem.key : null;
@@ -1401,7 +1428,7 @@ function AssistantTurn({
 
   const renderItem = (item: TurnItem) =>
     item.blocks ? (
-      <Timeline key={item.key} blocks={item.blocks} active={item.key === activeGroup} />
+      <Timeline key={item.key} blocks={item.blocks} active={item.key === activeGroup} sessionId={sessionId} />
     ) : item.message ? (
       <AssistantText
         key={item.key}
@@ -1449,6 +1476,7 @@ function AssistantTurn({
       <SlideCards projectIds={slideProjects} onOpen={onOpenSlides} />
       <DesignCards designIds={designIds} onOpen={onOpenDesigns} />
       <ArtifactCards artifactIds={artifactIds} onOpen={onOpenArtifacts} />
+      <AttachedFileCards files={attachedFiles} sessionId={sessionId} onOpen={onOpenAttached} />
       <SubAgentCards runs={subAgentRuns} onOpen={onOpenSubAgents} />
 
       {active && <Working />}
@@ -1481,11 +1509,13 @@ interface ListProps {
   streamingId: string | null;
   busy: boolean;
   loading: boolean;
+  sessionId?: string;
   focusMessageId?: string | null;
   onRetry?: () => void;
   onOpenSlides: (projectId: string) => void;
   onOpenDesigns: (designId: string) => void;
   onOpenArtifacts: (artifactId: string) => void;
+  onOpenAttached: (fileId: string) => void;
   onOpenSubAgent?: (runId: string) => void;
 }
 
@@ -1494,11 +1524,13 @@ export function MessageList({
   streamingId,
   busy,
   loading,
+  sessionId,
   focusMessageId,
   onRetry,
   onOpenSlides,
   onOpenDesigns,
   onOpenArtifacts,
+  onOpenAttached,
   onOpenSubAgent,
 }: ListProps) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -1601,18 +1633,32 @@ export function MessageList({
                     user={turn.user}
                     active={active}
                     streamingId={streamingId}
+                    sessionId={sessionId}
                     canRetry={Boolean(turn.user) && isLast && !busy}
                     onRetry={onRetry}
                     onOpenSlides={onOpenSlides}
                     onOpenDesigns={onOpenDesigns}
                     onOpenArtifacts={onOpenArtifacts}
+                    onOpenAttached={onOpenAttached}
                     onOpenSubAgents={onOpenSubAgent ?? (() => {})}
                   />
                 )}
               </div>
             );
           })}
-          {busy && turns.length === 0 && <AssistantTurn messages={[]} active streamingId={null} onOpenSlides={onOpenSlides} onOpenDesigns={onOpenDesigns} onOpenArtifacts={onOpenArtifacts} onOpenSubAgents={onOpenSubAgent ?? (() => {})} />}
+          {busy && turns.length === 0 && (
+            <AssistantTurn
+              messages={[]}
+              active
+              streamingId={null}
+              sessionId={sessionId}
+              onOpenSlides={onOpenSlides}
+              onOpenDesigns={onOpenDesigns}
+              onOpenArtifacts={onOpenArtifacts}
+              onOpenAttached={onOpenAttached}
+              onOpenSubAgents={onOpenSubAgent ?? (() => {})}
+            />
+          )}
           {messages.length === 0 && !busy && (
             <div className="empty" style={{ textAlign: "center", paddingTop: 60 }}>
               Send a message to start.
