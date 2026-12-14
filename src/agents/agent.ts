@@ -1,0 +1,328 @@
+import { readFile } from "node:fs/promises";
+import { platform } from "node:os";
+import { executeTool, getTool, killSessionShells, toolSpecs, type ToolExecution } from "../tools/index.ts";
+import type { ToolContext } from "../tools/types.ts";
+import type { ChatMessage, ModelInfo, ProviderConfig } from "../providers/types.ts";
+import type { AgentSession } from "../session/session.ts";
+import { newId } from "../util/ids.ts";
+import { createLogger } from "../util/logger.ts";
+import { streamWithDegradation } from "./stream.ts";
+import { createSubAgentRuntime } from "../subagents/runtime.ts";
+import type { SubAgentRuntime } from "../subagents/types.ts";
+import { loadContextSettings, manageContext, type ContextSettings } from "../context/index.ts";
+
+const log = createLogger("agent");
+
+let systemPromptTemplate: string | null = null;
+
+function renderSystemPrompt(template: string, workspace: string): string {
+  return template
+    .replaceAll("${workspaceRoot}", workspace)
+    .replaceAll("${platform}", `${platform()}`)
+    .replaceAll("${date}", new Date().toISOString().slice(0, 10));
+}
+
+async function loadSystemPrompt(workspace: string): Promise<string> {
+  if (!systemPromptTemplate) {
+    const url = new URL("./prompt/system-prompt.md", import.meta.url);
+    systemPromptTemplate = await readFile(url, "utf8");
+  }
+  return renderSystemPrompt(systemPromptTemplate, workspace);
+}
+
+export interface AgentOptions {
+  provider: ProviderConfig;
+  model: ModelInfo;
+  customAgent?: string | null;
+  systemPrompt?: string | null;
+  allowedTools?: string[] | null;
+  reasoningEffort?: string | null;
+  temperature?: number | null;
+  maxTokens?: number | null;
+}
+
+interface AccumulatedToolCall {
+  id: string;
+  name: string;
+  args: string;
+}
+
+/**
+ * ReAct agent. Thought → native tool call → observation → repeat, with no iteration cap.
+ * Every token is streamed to the session the moment it arrives.
+ */
+export class Agent {
+  private subAgentRuntime: SubAgentRuntime | null = null;
+  private contextSettings: ContextSettings | null = null;
+
+  constructor(
+    private session: AgentSession,
+    private opts: AgentOptions,
+  ) {}
+
+  private runtime(): SubAgentRuntime {
+    if (!this.subAgentRuntime) {
+      this.subAgentRuntime = createSubAgentRuntime({
+        workspace: this.session.workspace,
+        sessionId: this.session.id,
+        provider: this.opts.provider,
+        model: this.opts.model,
+        reasoningEffort: this.opts.reasoningEffort ?? null,
+        temperature: this.opts.temperature ?? null,
+        maxTokens: this.opts.maxTokens ?? null,
+        contextWindow: this.session.contextWindow,
+        getSignal: () => this.session.controller.signal,
+        getConversation: () => this.session.conversation,
+        onRunStarted: ({ runId, agent, toolCallId }) => {
+          if (toolCallId) this.session.emit({ type: "subagent_run", toolCallId, runId, agent });
+        },
+      });
+    }
+    return this.subAgentRuntime;
+  }
+
+  async run(): Promise<void> {
+    const session = this.session;
+    session.running = true;
+    session.resetAbortController();
+    try {
+      while (true) {
+        const next = session.takeQueued();
+        if (!next) break;
+        if (!next.retry) session.pushUserMessage(next.text, next.attachments);
+        if (session.title === "New chat") {
+          const title = next.text.replace(/\s+/g, " ").trim().slice(0, 70) || "New chat";
+          session.setTitle(title);
+        }
+        await this.react();
+      }
+      session.setStatus("idle");
+    } catch (err) {
+      session.clearQueue();
+      if ((err as Error)?.name === "AbortError" || session.controller.signal.aborted) {
+        session.setStatus("aborted");
+      } else {
+        log.error(`session ${session.id} failed: ${(err as Error).message}`);
+        session.emit({ type: "error", message: (err as Error).message });
+        session.setStatus("error");
+      }
+    } finally {
+      session.running = false;
+      session.flushDeltas();
+      killSessionShells(session.id);
+    }
+  }
+
+  private async react(): Promise<void> {
+    const session = this.session;
+    session.setStatus("running");
+    this.contextSettings = await loadContextSettings().catch(() => this.contextSettings);
+    const tools = toolSpecs({ vision: this.opts.model.vision }, this.opts.allowedTools ?? undefined);
+    const toolsTokens = Math.ceil(JSON.stringify(tools).length / 4);
+    const system = this.opts.systemPrompt
+      ? renderSystemPrompt(this.opts.systemPrompt, session.workspace)
+      : await loadSystemPrompt(session.workspace);
+    if (!session.contextWindow && this.opts.model.contextWindow) {
+      session.contextWindow = this.opts.model.contextWindow;
+    }
+    const contextMethod = this.contextSettings?.method ?? "off";
+    const contextThreshold =
+      contextMethod === "compaction"
+        ? (this.contextSettings?.compactThreshold ?? null)
+        : contextMethod === "sliding"
+          ? (this.contextSettings?.slidingThreshold ?? null)
+          : null;
+
+    while (true) {
+      if (session.controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+
+      const managed = await manageContext({
+        sessionId: session.id,
+        parentKind: "chat",
+        parentId: session.id,
+        messages: session.conversation,
+        system,
+        contextWindow: session.contextWindow,
+        workspace: session.workspace,
+        provider: this.opts.provider,
+        model: this.opts.model,
+        reasoningEffort: this.opts.reasoningEffort ?? null,
+        temperature: this.opts.temperature ?? null,
+        maxTokens: this.opts.maxTokens ?? null,
+        toolsTokens,
+        signal: session.controller.signal,
+        emit: (event) => session.emit(event),
+        settings: this.contextSettings ?? undefined,
+      });
+      if (managed.changed) session.conversation = managed.messages;
+      session.contextTokens = managed.afterTokens;
+      session.contextBeforeTokens = managed.beforeTokens;
+      session.contextBusy = false;
+      if (managed.changed && managed.method) session.contextAction = managed.method;
+      const lastContext = managed.changed && managed.method
+        ? {
+            action: managed.method,
+            beforeTokens: managed.beforeTokens,
+            afterTokens: managed.afterTokens,
+            window: session.contextWindow ?? undefined,
+            at: Date.now(),
+            runId: managed.runId,
+          }
+        : undefined;
+      session.emit({
+        type: "context_usage",
+        tokens: managed.afterTokens,
+        contextWindow: session.contextWindow,
+        method: contextMethod,
+        threshold: contextThreshold,
+        beforeTokens: managed.beforeTokens,
+        afterTokens: managed.afterTokens,
+        action: managed.changed ? managed.method : "none",
+        busy: false,
+        runId: managed.runId,
+        ...(lastContext ? { last: lastContext } : {}),
+      });
+
+      const messageId = newId("msg");
+      session.emit({ type: "message_start", messageId, role: "assistant" });
+
+      const assistantText: string[] = [];
+      const acc = new Map<number, AccumulatedToolCall>();
+      let finishReason: string | null = null;
+
+      const messages: ChatMessage[] = [{ role: "system", content: system }, ...session.conversation];
+      const stream = streamWithDegradation({
+        provider: this.opts.provider,
+        model: this.opts.model.id,
+        messages,
+        tools,
+        reasoningEffort: this.opts.reasoningEffort ?? null,
+        temperature: this.opts.temperature ?? null,
+        maxTokens: this.opts.maxTokens ?? null,
+        signal: session.controller.signal,
+        label: `${this.opts.provider.id}/${this.opts.model.id}`,
+      });
+
+      for await (const chunk of stream) {
+        switch (chunk.type) {
+          case "text":
+            assistantText.push(chunk.text);
+            session.delta("text", messageId, chunk.text);
+            break;
+          case "reasoning":
+            session.delta("reasoning", messageId, chunk.text);
+            break;
+          case "tool_call": {
+            const current = acc.get(chunk.index) ?? { id: "", name: "", args: "" };
+            if (chunk.id && !current.id) current.id = chunk.id;
+            if (chunk.name) {
+              if (!current.name) current.name = chunk.name;
+              else if (chunk.name !== current.name && chunk.name.startsWith(current.name)) current.name = chunk.name;
+            }
+            if (chunk.arguments) current.args += chunk.arguments;
+            acc.set(chunk.index, current);
+            break;
+          }
+          case "usage": {
+            session.addUsage(chunk.usage);
+            session.emit({
+              type: "usage",
+              promptTokens: chunk.usage.promptTokens,
+              completionTokens: chunk.usage.completionTokens,
+              totalTokens: chunk.usage.totalTokens,
+              cachedTokens: chunk.usage.cachedTokens,
+              contextWindow: session.contextWindow,
+              contextTokens: session.contextTokens,
+            });
+            break;
+          }
+          case "finish":
+            finishReason = chunk.reason;
+            break;
+        }
+      }
+
+      session.emit({ type: "message_end", messageId, finishReason });
+      session.flushDeltas();
+
+      const calls: AccumulatedToolCall[] = [...acc.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([, c]) => ({ id: c.id || newId("call"), name: c.name, args: c.args || "{}" }))
+        .filter((c) => c.name);
+
+      const assistantMessage: ChatMessage = {
+        role: "assistant",
+        content: assistantText.join(""),
+        ...(calls.length
+          ? {
+              tool_calls: calls.map((c) => ({
+                id: c.id,
+                type: "function" as const,
+                function: { name: c.name, arguments: c.args || "{}" },
+              })),
+            }
+          : {}),
+      };
+      if (assistantMessage.content || calls.length) session.conversation.push(assistantMessage);
+
+      if (!calls.length) return;
+
+      for (const call of calls) {
+        session.emit({ type: "tool_call", messageId, toolCallId: call.id, name: call.name, args: call.args });
+      }
+
+      const results = await this.executeCalls(calls);
+
+      for (let i = 0; i < calls.length; i++) {
+        const call = calls[i];
+        const res = results[i].result;
+        session.emit({
+          type: "tool_result",
+          toolCallId: call.id,
+          name: call.name,
+          output: res.output,
+          isError: Boolean(res.isError),
+          durationMs: results[i].durationMs,
+        });
+        session.conversation.push({ role: "tool", tool_call_id: call.id, content: res.output });
+        if (res.images?.length) {
+          session.conversation.push({
+            role: "user",
+            content: [
+              { type: "text", text: `Image returned by ${call.name}:` },
+              ...res.images.map((url: string) => ({ type: "image_url" as const, image_url: { url } })),
+            ],
+          });
+        }
+      }
+    }
+  }
+
+  private async executeCalls(calls: AccumulatedToolCall[]): Promise<ToolExecution[]> {
+    const session = this.session;
+    const ctxFor = (call: AccumulatedToolCall): ToolContext => ({
+      workspace: session.workspace,
+      sessionId: session.id,
+      signal: session.controller.signal,
+      model: { vision: this.opts.model.vision, tools: this.opts.model.tools, reasoning: this.opts.model.reasoning, contextWindow: session.contextWindow },
+      onProgress: (chunk, stream) => session.toolProgress(call.id, stream, chunk),
+      subAgents: this.runtime(),
+      toolCallId: call.id,
+    });
+
+    const allReadOnly = calls.every((c) => getTool(c.name)?.readOnly);
+    if (allReadOnly && calls.length > 1) {
+      const { mapLimit } = await import("../util/async.ts");
+      return mapLimit(calls, 8, (call) => executeTool(call.name, call.id, call.args, ctxFor(call)));
+    }
+    const out: ToolExecution[] = [];
+    for (const call of calls) {
+      if (session.controller.signal.aborted) {
+        out.push({ name: call.name, callId: call.id, args: {}, result: { output: "Aborted before execution", isError: true }, durationMs: 0 });
+        continue;
+      }
+      out.push(await executeTool(call.name, call.id, call.args, ctxFor(call)));
+    }
+    return out;
+  }
+}

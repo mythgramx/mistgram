@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.mistgram/
+# Legacy datadir, migrated automatically on first start.
+.mythgram/
+webui/dist/
+webui/node_modules/
+.run/
+workspace/
+*.traineddata
+*.log
+.env
+.DS_Store
+__pycache__/

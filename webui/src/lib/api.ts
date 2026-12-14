@@ -1,0 +1,272 @@
+import type {
+  Artifact,
+  ArtifactsResponse,
+  Attachment,
+  ContextRunSummary,
+  CustomAgentDetail,
+  CustomAgentsResponse,
+  CustomAgentToolInfo,
+  Design,
+  DesignsResponse,
+  DirListing,
+  ExportPayload,
+  ModelInfo,
+  ProviderSummary,
+  QueuedPrompt,
+  SearchResult,
+  SessionMeta,
+  SessionSummary,
+  SettingsResponse,
+  Skill,
+  SkillDetail,
+  SkillsImportResult,
+  SkillsResponse,
+  SlideProject,
+  SlidesResponse,
+  Snapshot,
+  SubAgentDetail,
+  SubAgentRunSummary,
+  SubAgentsResponse,
+  SubAgentToolInfo,
+  WorkspaceFile,
+  WorkspaceListing,
+} from "./types.ts";
+
+const BASE = "/api";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(BASE + path, {
+    ...init,
+    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+  });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) throw new Error(data?.error ?? `${res.status} ${res.statusText}`);
+  return data as T;
+}
+
+export const api = {
+  health: () => request<{ ok: boolean; sqlite: string; driver: string; datadir: string }>("/health"),
+
+  sessions: () => request<{ sessions: SessionSummary[] }>("/sessions"),
+  createSession: (body: {
+    workspace?: string;
+    providerId?: string | null;
+    modelId?: string | null;
+    customAgent?: string | null;
+    title?: string;
+  }) => request<{ session: SessionMeta }>("/sessions", { method: "POST", body: JSON.stringify(body) }),
+  snapshot: (id: string) => request<Snapshot>(`/sessions/${id}`),
+  sendMessage: (id: string, text: string, attachments: Attachment[] = []) =>
+    request<{ ok: boolean; queued: boolean; queue?: QueuedPrompt[] }>(`/sessions/${id}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ text, attachments }),
+    }),
+  abort: (id: string) => request<{ ok: boolean }>(`/sessions/${id}/abort`, { method: "POST" }),
+  removeQueued: (id: string, queueId: string) =>
+    request<{ ok: boolean }>(`/sessions/${id}/queue/${encodeURIComponent(queueId)}`, { method: "DELETE" }),
+  retry: (id: string) => request<{ queued: boolean }>(`/sessions/${id}/retry`, { method: "POST" }),
+  fork: (id: string) => request<{ session: SessionMeta }>(`/sessions/${id}/fork`, { method: "POST" }),
+  setArchived: (id: string, archived: boolean) =>
+    request<{ session: SessionMeta }>(`/sessions/${id}/${archived ? "archive" : "unarchive"}`, { method: "POST" }),
+  clear: (id: string, body: { all?: boolean; turnIds?: string[] }) =>
+    request<Snapshot>(`/sessions/${id}/clear`, { method: "POST", body: JSON.stringify(body) }),
+  exportSession: (id: string) => request<ExportPayload>(`/sessions/${id}/export`),
+  importSession: (payload: ExportPayload) =>
+    request<{ session: SessionMeta }>("/sessions/import", { method: "POST", body: JSON.stringify(payload) }),
+  search: (q: string, sessionId?: string) =>
+    request<{ query: string; results: SearchResult[] }>(
+      `/search?q=${encodeURIComponent(q)}${sessionId ? `&session=${encodeURIComponent(sessionId)}` : ""}`,
+    ),
+
+  skills: () => request<SkillsResponse>("/skills"),
+  skill: (name: string) => request<SkillDetail>(`/skills/${encodeURIComponent(name)}`),
+  createSkill: (body: { name: string; description: string; content?: string; sourcePath?: string }) =>
+    request<{ skill: Skill; skills: Skill[] }>("/skills", { method: "POST", body: JSON.stringify(body) }),
+  updateSkill: (name: string, body: { description?: string; content?: string; newName?: string }) =>
+    request<{ skill: Skill; skills: Skill[] }>(`/skills/${encodeURIComponent(name)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteSkill: (name: string) =>
+    request<{ deleted: boolean; external: boolean; skills: Skill[] }>(`/skills/${encodeURIComponent(name)}`, {
+      method: "DELETE",
+    }),
+  importSkills: (registry: unknown) =>
+    request<SkillsImportResult>("/skills/import", { method: "POST", body: JSON.stringify({ registry }) }),
+  repairSkills: () => request<SkillsResponse>("/skills/repair", { method: "POST" }),
+  skillsRegistry: () =>
+    request<{ registry: unknown; skillsDir: string; skillsFile: string; skills: Skill[] }>("/skills/registry"),
+
+  artifacts: () => request<ArtifactsResponse>("/artifacts"),
+  artifact: (id: string) => request<{ artifact: Artifact }>(`/artifacts/${encodeURIComponent(id)}`),
+  artifactContent: (id: string) =>
+    request<{ artifact: Artifact; content: string }>(`/artifacts/${encodeURIComponent(id)}?raw=1`),
+  createArtifact: (body: { filePath: string; title: string; description: string; type: string }) =>
+    request<{ artifact: Artifact } & ArtifactsResponse>("/artifacts", { method: "POST", body: JSON.stringify(body) }),
+  updateArtifact: (id: string, body: { title?: string; description?: string }) =>
+    request<{ artifact: Artifact }>(`/artifacts/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteArtifact: (id: string) =>
+    request<{ deleted: boolean; artifacts: Artifact[] }>(`/artifacts/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  slides: () => request<SlidesResponse>("/slides"),
+  slideProject: (id: string) =>
+    request<{ project: SlideProject }>(`/slides/${encodeURIComponent(id)}`),
+  renameSlideProject: (id: string, name: string) =>
+    request<{ project: SlideProject }>(`/slides/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }),
+  deleteSlideProject: (id: string) =>
+    request<{ deleted: boolean; projects: SlideProject[] }>(`/slides/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  designs: () => request<DesignsResponse>("/designs"),
+  design: (id: string) => request<{ design: Design }>(`/designs/${encodeURIComponent(id)}`),
+  updateDesign: (id: string, body: { name?: string; description?: string }) =>
+    request<{ design: Design }>(`/designs/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteDesign: (id: string) =>
+    request<{ deleted: boolean; designs: Design[] }>(`/designs/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  subAgents: () => request<SubAgentsResponse>("/subagents"),
+  subAgent: (name: string) => request<SubAgentDetail>(`/subagents/${encodeURIComponent(name)}`),
+  subAgentTools: () => request<{ tools: SubAgentToolInfo[] }>("/subagents/tools"),
+  createSubAgent: (body: { name: string; description: string; systemPrompt: string; tools: string[] }) =>
+    request<{ subAgent: SubAgentsResponse["subAgents"][number]; subAgents: SubAgentsResponse["subAgents"] }>(
+      "/subagents",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  updateSubAgent: (
+    name: string,
+    body: { description?: string; systemPrompt?: string; tools?: string[]; newName?: string },
+  ) =>
+    request<{ subAgent: SubAgentsResponse["subAgents"][number]; subAgents: SubAgentsResponse["subAgents"] }>(
+      `/subagents/${encodeURIComponent(name)}`,
+      { method: "PATCH", body: JSON.stringify(body) },
+    ),
+  deleteSubAgent: (name: string) =>
+    request<{ deleted: boolean; subAgents: SubAgentsResponse["subAgents"] }>(`/subagents/${encodeURIComponent(name)}`, {
+      method: "DELETE",
+    }),
+  subAgentRuns: (sessionId: string) =>
+    request<{ runs: SubAgentRunSummary[] }>(`/subagents/runs?session=${encodeURIComponent(sessionId)}`),
+  subAgentRunSnapshot: (runId: string) => request<Snapshot>(`/subagents/runs/${encodeURIComponent(runId)}`),
+
+  contextRuns: (sessionId: string) =>
+    request<{ runs: ContextRunSummary[] }>(`/context/runs?session=${encodeURIComponent(sessionId)}`),
+  contextRunSnapshot: (runId: string) => request<Snapshot>(`/context/runs/${encodeURIComponent(runId)}`),
+  abortContextRun: (runId: string) =>
+    request<{ ok: boolean }>(`/context/runs/${encodeURIComponent(runId)}/abort`, { method: "POST" }),
+
+  customAgents: () => request<CustomAgentsResponse>("/custom-agents"),
+  customAgent: (name: string) => request<CustomAgentDetail>(`/custom-agents/${encodeURIComponent(name)}`),
+  customAgentTools: () => request<{ tools: CustomAgentToolInfo[] }>("/custom-agents/tools"),
+  createCustomAgent: (body: { name: string; description: string; systemPrompt: string; tools: string[] }) =>
+    request<{ customAgent: CustomAgentsResponse["customAgents"][number]; customAgents: CustomAgentsResponse["customAgents"] }>(
+      "/custom-agents",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+  updateCustomAgent: (
+    name: string,
+    body: { description?: string; systemPrompt?: string; tools?: string[]; newName?: string },
+  ) =>
+    request<{ customAgent: CustomAgentsResponse["customAgents"][number]; customAgents: CustomAgentsResponse["customAgents"] }>(
+      `/custom-agents/${encodeURIComponent(name)}`,
+      { method: "PATCH", body: JSON.stringify(body) },
+    ),
+  deleteCustomAgent: (name: string) =>
+    request<{ deleted: boolean; customAgents: CustomAgentsResponse["customAgents"] }>(
+      `/custom-agents/${encodeURIComponent(name)}`,
+      { method: "DELETE" },
+    ),
+
+  workspaceList: (path: string, root: string) =>
+    request<WorkspaceListing>(`/workspace/list?path=${encodeURIComponent(path)}&root=${encodeURIComponent(root)}`),
+  workspaceFile: (path: string, root: string) =>
+    request<WorkspaceFile>(`/workspace/file?path=${encodeURIComponent(path)}&root=${encodeURIComponent(root)}`),
+
+  setWorkspace: (id: string, workspace: string) =>
+    request<{ session: SessionMeta }>(`/sessions/${id}`, { method: "PATCH", body: JSON.stringify({ workspace }) }),
+  setSessionModel: (id: string, providerId: string, modelId: string) =>
+    request<{ session: SessionMeta }>(`/sessions/${id}`, { method: "PATCH", body: JSON.stringify({ providerId, modelId }) }),
+  rename: (id: string, title: string) =>
+    request<{ session: SessionMeta }>(`/sessions/${id}`, { method: "PATCH", body: JSON.stringify({ title }) }),
+  remove: (id: string) => request<{ ok: boolean }>(`/sessions/${id}`, { method: "DELETE" }),
+
+  providers: () => request<{ providers: ProviderSummary[] }>("/providers"),
+  createProvider: (body: {
+    name: string;
+    baseUrl: string;
+    apiKey?: string | null;
+    modelsUrl?: string | null;
+    headers?: Record<string, string> | null;
+    reasoningEnabled?: boolean;
+    reasoningEffort?: string | null;
+  }) => request<{ id: string }>("/providers", { method: "POST", body: JSON.stringify(body) }),
+  updateProvider: (id: string, body: Record<string, unknown>) =>
+    request<{ ok: boolean; providers: ProviderSummary[] }>(`/providers/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteProvider: (id: string) => request<{ ok: boolean }>(`/providers/${id}`, { method: "DELETE" }),
+  models: (providerId: string, refresh = false) =>
+    request<{ models: ModelInfo[] }>(`/providers/${providerId}/models${refresh ? "?refresh=1" : ""}`),
+  refreshModels: (providerId: string) =>
+    request<{ models: ModelInfo[] }>(`/providers/${providerId}/models/refresh`, { method: "POST" }),
+  addModel: (
+    providerId: string,
+    body: { modelId: string; name?: string | null; contextWindow: number; maxOutput: number; vision: boolean },
+  ) => request<{ models: ModelInfo[] }>(`/providers/${providerId}/models`, { method: "POST", body: JSON.stringify(body) }),
+  deleteModel: (providerId: string, modelId: string) =>
+    request<{ models: ModelInfo[] }>(`/providers/${providerId}/models?modelId=${encodeURIComponent(modelId)}`, { method: "DELETE" }),
+  overrideModel: (
+    providerId: string,
+    body: { modelId: string; contextWindow?: number | null; maxOutput?: number | null; vision?: boolean | null },
+  ) => request<{ models: ModelInfo[] }>(`/providers/${providerId}/models/override`, { method: "POST", body: JSON.stringify(body) }),
+  providerConfig: (id: string) =>
+    request<{ id: string; name: string; baseUrl: string; hasKey: boolean; modelsUrl: string | null; kind: string }>(`/providers/${id}/config`),
+
+  settings: () => request<SettingsResponse>("/settings"),
+  saveSettings: (body: Record<string, unknown>) => request<{ settings: SettingsResponse["settings"] }>("/settings", { method: "PUT", body: JSON.stringify(body) }),
+
+  dirs: (path?: string) => request<DirListing>(`/fs/list${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+  mkdir: (path: string, name: string) => request<{ ok: boolean; path: string }>("/fs/mkdir", { method: "POST", body: JSON.stringify({ path, name }) }),
+  setDefaultWorkspace: (path: string) => request<{ ok: boolean; defaultWorkspace: string }>("/fs/default", { method: "POST", body: JSON.stringify({ path }) }),
+
+  upload: async (sessionId: string, files: File[]): Promise<{ attachments: Attachment[]; directory: string }> => {
+    const form = new FormData();
+    for (const file of files) {
+      const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+      form.append("files", file, rel);
+    }
+    const res = await fetch(`${BASE}/uploads?session=${encodeURIComponent(sessionId)}`, { method: "POST", body: form });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data?.error ?? "Upload failed");
+    return data;
+  },
+};
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export function formatTokens(n: number): string {
+  if (!n) return "0";
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
+  return `${(n / 1_000_000).toFixed(2)}m`;
+}
+
+export function formatPrice(perMillion: number | null | undefined): string {
+  if (perMillion === null || perMillion === undefined) return "—";
+  if (perMillion === 0) return "free";
+  if (perMillion < 0.01) return `$${perMillion.toFixed(4)}`;
+  return `$${perMillion.toFixed(2)}`;
+}

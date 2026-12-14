@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Home</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #121212;
+  --line: #1f1f1f;
+  --box: #2a2a2a;
+  --fg: #ededed;
+  --muted: #a1a1a1;
+  --faint: #808080;
+  --hover: rgba(255, 255, 255, .07);
+  --active: rgba(255, 255, 255, .12);
+  --btn: #ededed;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+:focus:not(:focus-visible) { outline: none; }
+
+.rail, .attach, .send { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  display: flex;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.5 Geist, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  letter-spacing: -.006em;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection { background: var(--fg); color: #000; }
+
+svg {
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Navigation rail */
+.rail {
+  width: 52px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 0;
+  border-right: 1px solid var(--line);
+}
+
+.rail a {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--muted);
+  text-decoration: none;
+  transition: background .15s, color .15s;
+}
+
+.rail a:hover { background: var(--hover); color: var(--fg); }
+.rail a[aria-current="page"] { background: var(--active); color: var(--fg); }
+.rail a:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.rail svg { width: 16px; height: 16px; stroke-width: 1.75; }
+
+.rail a::after {
+  content: attr(data-label);
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  z-index: 20;
+  transform: translateY(-50%);
+  padding: 6px 9px;
+  border: 1px solid var(--box);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .1s;
+}
+
+.rail a:hover::after,
+.rail a:focus-visible::after { opacity: 1; transition-delay: .25s; }
+
+/* Prompt */
+main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(80px, 24vh, 280px) 24px 24px;
+}
+
+.prompt {
+  width: 100%;
+  max-width: 720px;
+  padding: 12px;
+  background: var(--surface);
+  border-radius: 16px;
+  cursor: text;
+}
+
+.prompt textarea {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  max-height: 240px;
+  margin: 0;
+  padding: 4px 8px 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  overflow-y: auto;
+  background: transparent;
+  color: var(--fg);
+  caret-color: var(--fg);
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: 1.55;
+}
+
+.prompt textarea::placeholder { color: var(--faint); }
+
+.row { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+
+.attach {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+
+.attach svg { width: 16px; height: 16px; stroke-width: 1.75; }
+.attach:hover { background: var(--hover); color: var(--fg); }
+.attach:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+.send {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--btn);
+  color: #000;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+}
+
+.send svg { width: 16px; height: 16px; stroke-width: 2; }
+.send:hover:not(:disabled) { background: #fff; }
+.send:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.send:disabled { background: #242424; color: #6b6b6b; cursor: not-allowed; }
+
+@media (max-width: 520px) {
+  .rail { width: 48px; }
+  main { padding: clamp(64px, 18vh, 140px) 12px 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::after { transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<nav class="rail" aria-label="Main">
+  <a href="#" data-label="Home" aria-label="Home" aria-current="page">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+  </a>
+</nav>
+
+<main>
+  <form class="prompt" id="prompt">
+    <textarea id="input" rows="2" placeholder="Give the agent a task…" aria-label="Task" autofocus></textarea>
+    <div class="row">
+      <input type="file" id="files" multiple hidden>
+      <button class="attach" id="attach" type="button" aria-label="Attach files">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+      </button>
+      <button class="send" id="send" type="submit" aria-label="Send" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+      </button>
+    </div>
+  </form>
+</main>
+
+<script>
+  const form = document.getElementById('prompt');
+  const input = document.getElementById('input');
+  const send = document.getElementById('send');
+  const files = document.getElementById('files');
+
+  document.getElementById('attach').addEventListener('click', () => files.click());
+  files.addEventListener('change', () => {
+    // Use `files.files` here to hand the selected files to your agent.
+  });
+
+  function fit() {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 240) + 'px';
+    send.disabled = !input.value.trim();
+  }
+
+  input.addEventListener('input', fit);
+
+  // Clicking anywhere in the prompt box (except its buttons) focuses the field, which opens the keyboard on phones.
+  form.addEventListener('mousedown', (e) => {
+    if (e.target !== input && !e.target.closest('button')) e.preventDefault();
+  });
+
+  form.addEventListener('click', (e) => {
+    if (e.target === input || e.target.closest('button')) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      if (input.value.trim()) form.requestSubmit();
+    }
+  });
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const task = input.value.trim();
+    if (!task) return;
+    // Connect this to your agent here, using `task`.
+    input.value = '';
+    fit();
+  });
+
+  fit();
+</script>
+</body>
+</html>

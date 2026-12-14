@@ -1,0 +1,1082 @@
+# AGENTS.md — repository memory
+
+Persistent context for any AI agent working in this repo. Read this before touching code.
+It documents what exists, why it exists, and the rules that must not be broken.
+
+---
+
+## 1. TL;DR
+
+Mistgram is an **autonomous, local, general-purpose coding agent**. It is not a chatbot:
+the agent runs a ReAct loop on the user's own machine, calls real OS-level tools with absolute
+paths, and streams every token, tool event and status change to a web UI in real time.
+
+Two processes:
+
+| Process | Port | Tech | Entry |
+| --- | --- | --- | --- |
+| Backend | `1000` (`PORT`) | Node + TypeScript (tsx, no build step) + Express 5 | `src/server/index.ts` |
+| Web UI | `2000` (`WEB_PORT`) | React 19 + Vite 7 (proxies `/api` → `:1000`) | `webui/src/main.tsx` |
+
+Data: `.mistgram/` next to the launch directory (SQLite + uploads + cache + logs).
+
+The product is **Mistgram**. The GitHub project and some checkout folders are still named
+`mythgram-ai/mythgram` / `mythgram`; `webui/src/lib/links.ts` intentionally points at that remote until
+the repository is renamed. Old `.mythgram` data, `MYTHGRAM_*` env vars and `mythgram.*` browser keys are
+accepted only for migration compatibility.
+
+### Non-negotiable rules
+
+1. **Native tool calling only.** Tools are Zod schemas converted with `z.toJSONSchema` and sent in the
+   request's `tools` array. Execution happens from `tool_calls` in the response. No XML, no Markdown,
+   no JSON-in-text protocol, **not even as a fallback**.
+2. **SQLite via `node:sqlite` only.** Never `better-sqlite3`. Never bundle another DB engine.
+3. **OpenAI-compatible providers only** (built-in, custom, Ollama, LM Studio).
+4. **No iteration cap on the ReAct loop.** Do not add one "for safety".
+5. **Local execution, no sandbox.** Tools act on the user's real filesystem and shell.
+6. **Absolute paths.** Every filesystem tool requires an absolute path (`requireAbsolute`).
+7. **A browser refresh must never interrupt, duplicate or lose a running session.** The backend owns the
+   run; the UI is only a viewer that replays and re-attaches.
+8. **Context management is explicit and protected.** Two strategies: `compaction` (default) and `sliding`.
+   Both run before a model call, never touch the system prompt or the latest user input, and must keep
+   `eventsToConversation()` replay consistent. Do not add ad-hoc truncation elsewhere.
+9. **UI**: black, Vercel-like, premium. **No gradients** except the small Working status orb and its
+   text shine, the user-prompt truncation fade, and the composer abort button's pastel mesh pebble.
+   No emoji-heavy or "AI slop" markup.
+10. **Streaming**: real provider deltas pushed immediately (`stream: true`, SSE). Never simulate typing,
+    never poll, never wait for a complete response before rendering.
+11. **Ports are fixed**: backend `1000`, UI `2000`. The Vite proxy exists so cloud/preview hosts work
+    where `localhost` is not reachable from the browser.
+12. Works on macOS, Linux and Windows — no POSIX-only assumptions in JS, no native builds.
+
+---
+
+## 2. Commands
+
+```bash
+npm install                     # backend deps (Node >= 22.5 required for node:sqlite)
+cd webui && npm install         # UI deps
+
+npm run dev                     # backend, tsx watch (does not start the UI)
+npm start                       # backend, no watch
+cd webui && npm run dev         # UI dev server on :2000 with /api proxy
+
+npm test                        # tool + terminal + custom-agent + context suite  (93 tests)
+npm run typecheck               # tsc --noEmit for backend AND webui
+npm run lint                    # oxlint src webui/src
+npm run build                   # typecheck + vite build into webui/dist (backend serves it)
+
+./start.sh                      # install-if-needed, start backend + UI detached, logs in .run/
+./stop.sh                       # free ports 1000/2000 (lsof → ss → netstat → /proc → pkill)
+```
+
+`start.sh` writes `.run/backend.pid`, `.run/webui.pid`, `.run/backend.log`, `.run/webui.log`.
+Both processes are detached (`setsid`/`nohup`), so closing the terminal or the browser does not stop them.
+
+Tests use the **real filesystem** in a temp dir; there are no mocks. Do not introduce mocks for tools —
+if a test needs an external binary that may be missing, assert on the graceful failure path instead.
+
+---
+
+## 3. Runtime topology
+
+```
+browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express :1000 ──► agent ──► provider (HTTPS)
+                              │                        │
+                              └── static UI (prod)      ├── .mistgram/db/mistgram.sqlite (node:sqlite + writer thread)
+                                                       ├── .mistgram/uploads/<sessionId>/…
+                                                       └── user's filesystem + shell (absolute paths)
+```
+
+* In dev the UI is served by Vite; in prod (`npm run build`) the backend serves `webui/dist` with an
+  SPA fallback for any non-`/api` GET.
+* SSE and WebSocket both go through the Vite proxy (`ws: true`). Do not introduce a second origin.
+
+### Environment variables
+
+| Name | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `1000` | backend HTTP port |
+| `WEB_PORT` | `2000` | Vite port (read by `webui/vite.config.ts`) |
+| `API_TARGET` | `http://127.0.0.1:1000` | Vite proxy target |
+| `MISTGRAM_ROOT` | `process.cwd()` | root containing `.mistgram/` and the default workspace; legacy `MYTHGRAM_ROOT` is accepted |
+| `MISTGRAM_LOG_LEVEL` | `info` | `debug` \| `info` \| `warn` \| `error`; legacy `MYTHGRAM_LOG_LEVEL` is accepted |
+| `MISTGRAM_DB_FILE` | — | internal: set by `src/db/index.ts` for the writer thread only; legacy `MYTHGRAM_DB_FILE` is accepted |
+| `BACKEND_PORT` / `WEB_PORT` | — | read by `start.sh` / `stop.sh` |
+
+---
+
+## 4. Repository map
+
+```
+.
+├── AGENTS.md                  ← this file
+├── README.md                  ← user-facing docs (features, setup, screenshots)
+├── .agents/                   ← agent skills: ui-ux-pro-max, frontend-design; see .agents/README.md
+├── skills-lock.json           ← pinned source + hash for installed agent skills
+├── package.json               ← backend deps + scripts (type: module)
+├── tsconfig.json              ← backend TS config (NodeNext, strict, erasableSyntaxOnly)
+├── .oxlintrc.json             ← lint rules
+├── start.sh / stop.sh         ← portable lifecycle scripts
+├── src/
+│   ├── agents/
+│   │   ├── agent.ts           ← ReAct loop, tool execution, stream degradation, images
+│   │   └── prompt/system-prompt.md   ← the agent's system prompt (loaded per turn)
+│   ├── datadir/index.ts       ← `.mistgram/` bootstrap, legacy `.mythgram/` migration, paths, default workspace
+│   ├── db/
+│   │   ├── index.ts           ← opens/spawns the writer, exposes query/exec helpers
+│   │   ├── sqlite.ts          ← `node:sqlite` open + PRAGMAs + driver fallback
+│   │   ├── schema.ts          ← SCHEMA_SQL (all tables/indexes)
+│   │   └── repo.ts            ← typed data access: sessions, events, providers, models, settings, uploads
+│   ├── providers/
+│   │   ├── types.ts           ← ProviderDef, ProviderConfig, ChatMessage, ToolSpec, StreamChunk, ProviderError
+│   │   ├── registry.ts        ← assembles built-ins + custom rows
+│   │   ├── service.ts         ← resolveProvider (merges stored keys/headers), getModels cache
+│   │   ├── client.ts          ← streaming OpenAI-compatible client (SSE + non-SSE fallback)
+│   │   ├── metadata.ts        ← models.dev catalog merge, k/m parsing, vision/tools inference
+│   │   └── <provider>.ts      ← 37 built-in provider definitions (one file each)
+│   ├── skills/
+│   │   └── index.ts           ← skills.json registry, create/copy/import/update/delete, repair
+│   ├── subagents/
+│   │   ├── store.ts           ← `.mistgram/sub-agent/sub-agent.json` registry + system-prompt.md files
+│   │   ├── tools.ts           ← allowed-tool filtering (forbidden tools never exposed)
+│   │   ├── manager.ts         ← run lifecycle, background launch, output files, WS broadcast
+│   │   ├── runtime.ts         ← isolated sub-agent loop shared with call_sub_agents
+│   │   └── types.ts           ← SubAgentRecord, SubAgentRuntime, call results
+│   ├── customagents/
+│   │   ├── store.ts           ← `.mistgram/custom-agent/custom-agent.json` registry + system-prompt.md files
+│   │   └── types.ts           ← CustomAgentRecord, CustomAgentView
+│   ├── context/
+│   │   ├── index.ts           ← shared context policy: settings, threshold checks, manageContext()
+│   │   ├── shared.ts          ← token estimate, conversation split, transcript formatting, summary message
+│   │   ├── sliding/index.ts   ← sliding-window strategy (drop oldest whole turns)
+│   │   ├── compact/index.ts   ← compaction strategy: summarize old context, replace it
+│   │   ├── compact/agent.ts   ← summary agent prompt + streaming runner
+│   │   ├── compact/manager.ts ← context run registry, live event buffer, snapshot/SSE/abort
+│   │   ├── compact/run.ts     ← ContextRun (same RAM buffer + 2 s flush contract as sessions)
+│   │   └── context.test.ts    ← split/sliding/compaction/replay unit tests
+│   ├── artifacts/index.ts     ← artifacts.json registry, save/list/show/update/delete, media rejection
+│   ├── slides/index.ts        ← slides.json registry, organize/manage slide projects, per-slide files
+│   ├── designs/index.ts       ← designs.json registry, save HTML designs, update/delete
+│   ├── session/
+│   │   ├── events.ts          ← AgentEvent union, StoredEvent, `materialize()` → message list
+│   │   ├── session.ts         ← AgentSession: seq, RAM buffer, delta coalescing, queue, abort, snapshot
+│   │   ├── manager.ts         ← lifecycle: create/start/abort/delete, snapshot, flush, crash recovery
+│   │   └── bus.ts             ← global EventEmitter feeding the sidebar WS
+│   ├── terminal/
+│   │   └── index.ts           ← persistent PTY-backed shell sessions (script + external stty resize, idle reaper)
+│   ├── tools/
+│   │   ├── index.ts           ← ALL_TOOLS + toolSpecs() (Zod → JSON Schema)
+│   │   ├── types.ts           ← defineTool/ok/fail, ToolContext, ToolResult
+│   │   ├── shared.ts          ← text-extension allow-list + shared walk/read helpers
+│   │   └── <name>/{tool.ts,tool.test.ts}   ← 25 tools
+│   ├── server/
+│   │   ├── index.ts           ← Express bootstrap, middleware, static UI, WS, graceful shutdown
+│   │   ├── terminal.ts        ← `/api/terminal` WebSocket bridge (input, resize, restart, output replay)
+│   │   ├── sse.ts             ← per-session SSE with replay (?after= / Last-Event-ID) + `reset`
+│   │   ├── fsutil.ts          ← directory listing / path validation helpers
+│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,workspace}.ts
+│   ├── util/
+│   │   ├── ids.ts             ← newId() (crypto, no modulo bias), 30-char session ids
+│   │   ├── async.ts           ← sleep, Mutex, mapLimit, withTimeout
+│   │   ├── fs.ts              ← requireAbsolute, ensureDir, humanBytes
+│   │   ├── store.ts           ← shared JSON-store helpers (ids, safe names, path guards, atomic writes)
+│   │   └── logger.ts          ← leveled logger
+│   └── worker/writer.ts       ← worker_threads SQLite writer (batched transactions)
+└── webui/
+    ├── vite.config.ts         ← port 2000, `/api` proxy (ws: true), host:true
+    ├── index.html
+    ├── public/favicon.svg     ← app icon (logo on a black tile)
+    └── src/
+        ├── main.tsx           ← StrictMode + router
+        ├── App.tsx            ← layout, icon rail, WS subscription, routes (/chat/*, /settings, /archive, /skills, /sub-agents, /custom-agents, /artifacts, /slides, /designs, /side-by-side)
+        ├── pages/Home.tsx     ← prompt box with agent/workspace/model pickers, Home-only brand + V1 badge → /chat/session=<id>
+        ├── pages/Chat.tsx     ← session view: SessionStream, composer, abort, context dashboard, draft handoff, header menu, dialogs
+        ├── pages/Settings.tsx ← settings page: Models / Preferences / Data / About, providers, logos, effort, chat import
+        ├── pages/Archive.tsx  ← archived chat list with Unarchive
+        ├── pages/Skills.tsx   ← skill manager: create/edit/rename/delete/import/repair
+        ├── pages/SubAgents.tsx ← sub-agent manager: create/edit/delete, tool allow-list, system-prompt upload
+        ├── pages/CustomAgents.tsx ← custom-agent manager: create/edit/delete, tool selection, prompt upload, start chat
+        ├── pages/Artifacts.tsx ← artifact manager: search, type filter, create/edit/delete, thumbnail cards + full preview popup
+        ├── pages/Slides.tsx   ← slide project manager: preview, rename, delete, zip export (PNG/JPG/PPTX)
+        ├── pages/Designs.tsx  ← design gallery: responsive preview, rename, delete, download
+        ├── pages/SideBySide.tsx ← two independent Chat panes with left/right session pickers and swap
+        ├── components/
+        │   ├── Messages.tsx   ← turn-grouped messages, Mistgram brand, Working indicator, inline tool rows, turn actions, search focus
+        │   ├── ContextDashboard.tsx ← context icon + mini dashboard: usage ring, tokens, model/provider/workspace, conversation counts
+        │   ├── ChatActionsMenu.tsx ← header three-dot menu (details, export, download, side by side, search, print, new chat, link, report, clear, archive, fork, pin, rename, delete)
+        │   ├── ChatDetailsDialog.tsx ← full session metadata, usage, message/tool counts, Copy JSON
+        │   ├── ExportChatDialog.tsx ← Markdown / HTML export choice
+        │   ├── ClearConversationDialog.tsx ← per-turn selection or clear-all confirmation
+        │   ├── SearchDialog.tsx ← in-chat/all-chats search with message focus
+        │   ├── Markdown.tsx   ← memoized markdown blocks (GFM, tables, task lists, highlight.js)
+        │   ├── PromptBox.tsx  ← composer: textarea, add-file/folder menu, workspace + model pickers, provider-logo chip, send/stop/add-to-queue
+        │   ├── ChatSidePanel.tsx ← right rail + panel: Files, Terminal, Artifacts, Slides, Design, Sub-agents
+        │   ├── TerminalPanel.tsx ← xterm.js PTY terminal over `/api/terminal`, persistent per chat/workspace
+        │   ├── ArtifactPreview.tsx ← type-aware artifact viewer; `thumbnail` cards, `full` panel/modal modes (markdown/docs/text/code/JSON/CSV/HTML/design/slides) with raw toggle
+        │   ├── SlideViewer.tsx ← slide navigation + download dialog (PNG/JPG/PPTX zip)
+        │   ├── DesignPreview.tsx ← fixed-viewport design iframe, desktop/tablet/mobile/custom preview
+        │   ├── DesignCanvas.tsx ← pannable/zoomable design canvas for the chat side panel
+        │   ├── FileBrowser.tsx ← workspace tree with text file viewer
+        │   ├── StopPebble.tsx ← animated pastel mesh pebble behind the composer stop button
+        │   ├── QueuedPrompts.tsx ← pending prompt list above the chat composer with remove actions
+        │   ├── ModelPicker.tsx ← current provider's model list with search + switch
+        │   ├── ProviderLogo.tsx ← provider favicon/initials logo and website link (shared by settings and composer)
+        │   ├── Sidebar.tsx    ← 52px icon rail that expands into a chat-history sidebar with per-chat menu
+        │   ├── ChatMenu.tsx   ← 380px chat-details flyout: status/workspace/provider/model/times/tokens, copy, rename, pin, delete
+        │   ├── WorkspacePicker.tsx ← folder browser with absolute paths, "use as default"
+        │   ├── Logo.tsx       ← inline masked app mark used by the rail and sidebar
+        ├── lib/
+        │   ├── api.ts         ← typed fetch wrapper for every endpoint
+        │   ├── clipboard.ts   ← copy helper with a `document.execCommand` fallback
+        │   ├── device.ts      ← coarse-pointer / mobile user-agent detection for input behavior
+        │   ├── drafts.ts      ← localStorage-backed Home/chat prompt drafts
+        │   ├── legacyStorage.ts ← one-time mythgram.* → mistgram.* browser-key migration
+        │   ├── useResizable.ts ← pointer/touch/keyboard sidebar resize with persisted widths
+        │   ├── exportChat.ts  ← Markdown/HTML/JSON builders, downloads and print
+        │   ├── slidesExport.ts ← html2canvas slide capture + JSZip/pptxgenjs export
+        │   ├── links.ts       ← repository and new-issue URLs
+        │   ├── sessionAssets.ts ← asset IDs created by this chat, parsed from tool output
+        │   ├── subAgentBus.ts ← in-page request to open a sub-agent run in the side panel
+        │   ├── stream.ts      ← SessionStream: snapshot + SSE, rAF batching, dedupe by seq
+        │   ├── ws.ts          ← global WebSocket subscription with reconnect
+        │   ├── markdown.ts    ← marked + GFM + DOMPurify + highlight.js renderer
+        │   └── types.ts       ← shared view types (MessageView, ToolCallView, SessionMeta, SearchResult, ExportPayload, …)
+        └── styles.css         ← single stylesheet, CSS variables, no decorative gradients
+```
+
+`webui/dist/`, `node_modules/`, `.mistgram/`, `.run/`, `workspace/`, `*.traineddata` are gitignored.
+
+---
+
+## 5. Request flow (happy path)
+
+1. `POST /api/sessions` → `manager.create()` writes a `sessions` row and publishes `session_created`.
+2. UI navigates to `/chat/session=<id>` and `POST /api/sessions/<id>/messages {text, attachments}`.
+3. `manager.start()`: if the session is already running the message is **queued**; otherwise it sets
+   `running = true`, queues the message and launches `new Agent(session, opts).run()` **without awaiting** —
+   the HTTP call returns immediately.
+4. `Agent.run()`: `takeQueued()` → `pushUserMessage()` (emits `user_message`) → `react()`.
+5. `react()` builds `[system, ...conversation]`, computes `toolSpecs({vision})`, and streams via
+   `streamChat()`. Deltas go to `session.delta()` / `session.emit()`, which append to the per-session RAM
+   buffer and broadcast to SSE subscribers immediately (no DB on the hot path).
+6. Tool calls are accumulated, emitted as `tool_call`, executed (read-only tools concurrently), then
+   `tool_result` is emitted and appended to the conversation as a `tool` message.
+7. The loop repeats until the model answers with no tool calls; then `setStatus("idle")`.
+8. A 2 s timer (plus finish/abort/shutdown) flushes the RAM buffer to SQLite in one transaction via the
+   writer thread; `persisted_seq` advances.
+9. UI: `SessionStream` gets the snapshot (`lastSeq`) plus live events, applies them once per
+   `requestAnimationFrame`, dedupes by `seq`, and reconnects with `?after=<lastSeq>` / `Last-Event-ID`.
+
+---
+
+## 6. Backend in depth
+
+### 6.1 Entry & server (`src/server/index.ts`)
+
+* CORS middleware (allows `last-event-id`), JSON body limit `128mb` (uploads are multipart).
+* `GET /api/health` → `{ok, app, sqlite, driver, datadir, uptime}` — the SQLite version is logged at boot.
+* Routers mounted under `/api/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,workspace}`.
+* Serves `webui/dist` when present, with an SPA fallback for non-`/api` GETs.
+* A single `upgrade` handler routes `/api/ws` to the global chat socket and `/api/terminal` to the
+  PTY terminal socket. `/api/ws` sends the full `sessions` list on connect, then relays `globalBus`
+  events (including `assets`). The origin check accepts same-origin, same-site and no-origin clients,
+  and compares `Origin` with `X-Forwarded-Host` so the Vite/cloud proxy keeps working.
+* Error middleware returns `{error}` with 500 (logs if headers were already sent).
+* On boot: seeds `default_workspace` / `reasoning_effort`, marks sessions left `running` by a crash as
+  `interrupted`, then flushes.
+
+### 6.2 Datadir (`src/datadir/index.ts`)
+
+```
+<cwd>/.mistgram/
+├── db/mistgram.sqlite (+ -wal, -shm)
+├── uploads/<sessionId>/<files>
+├── skills/skills.json   (skill registry: name, description, absolute SKILL.md path)
+├── skills/<name>/       (SKILL.md + reference files)
+├── artifacts/artifacts.json + artifacts/<artifact-id>/<file>
+├── slides/slides.json + slides/<project-id>/<slide-id>.html
+├── designs/designs.json + designs/<design-id>/<file>.html
+├── sub-agent/sub-agent.json   (registry: name, description, tools, systemPromptPath)
+├── sub-agent/<name>/system-prompt.md
+├── sub-agent/output/<name>/<run-id>.md   (finished background runs)
+├── custom-agent/custom-agent.json   (registry: name, description, tools, systemPromptPath)
+├── custom-agent/<name>/system-prompt.md
+├── cache/               (model metadata, tesseract data)
+└── logs/
+```
+
+Created on boot with `mkdirSync(recursive)`. `MISTGRAM_ROOT` overrides `<cwd>` (used by `start.sh` when
+launched from elsewhere). The default agent workspace is the same root. On first start after the rebrand,
+an existing `.mythgram/` directory is renamed to `.mistgram/` and `db/mythgram.sqlite` is renamed to
+`db/mistgram.sqlite`; if both directories exist, `.mistgram/` wins and the legacy folder is left untouched.
+
+### 6.3 Database (`src/db/`)
+
+Driver: `node:sqlite` (`DatabaseSync`) with a runtime fallback to the `sqlite3` package if that API is
+unavailable. **Never** `better-sqlite3`.
+
+PRAGMAs applied to every connection (`src/db/sqlite.ts`):
+
+```sql
+journal_mode=WAL
+synchronous=NORMAL
+temp_store=MEMORY
+cache_size=-131072      -- 128 MB
+mmap_size=536870912     -- 512 MB
+busy_timeout=10000
+wal_autocheckpoint=4000
+foreign_keys=ON
+```
+
+Tables (`src/db/schema.ts`, all `WITHOUT ROWID`):
+
+| Table | PK | Notes |
+| --- | --- | --- |
+| `sessions` | `id` | title, workspace, status, provider_id, model_id, custom_agent, timestamps, `last_seq`, `persisted_seq`, token counters, `context_window`, `archived`, `error` |
+| `events` | `(session_id, seq)` | append-only log: `type`, `data` (JSON), `ts`. Rows ≈ chunks, not tokens |
+| `providers` | `id` | name, base_url, api_key, kind, models_url, headers (JSON), is_custom, enabled, reasoning_enabled, reasoning_effort |
+| `models` | `(provider_id, model_id)` | cached metadata + manual overrides (`context_window`, `max_output`, prices, `vision`, `reasoning`, `tools`, `source`) |
+| `settings` | `key` | see §9 |
+| `uploads` | `id` | session_id, absolute path, name, size, mime |
+
+**Write path — do not change casually:**
+
+* `AgentSession` keeps `pending: StoredEvent[]` plus `pendingText` / `pendingReasoning` / `pendingProgress`
+  maps. Consecutive deltas of one stream are **coalesced into a single row per flush**.
+* A flush runs every **2 s**, when `pending.length > 512`, on turn end, on abort/failure, and on graceful
+  shutdown. One transaction writes all rows, then the flushed part of RAM is cleared.
+* Writes happen in a dedicated `worker_threads` writer (`src/worker/writer.ts`) so the event loop never
+  blocks; statements are prepared once and reused; the worker only accepts
+  `INSERT/UPDATE/DELETE/CREATE/PRAGMA/ALTER`.
+* `persisted_seq` = what is on disk, `last_seq` = what exists in RAM.
+* Target: 1M+ tokens/s aggregate ingest, p99 event-loop lag < 50 ms, bounded memory.
+
+**Reads:** a snapshot is persisted rows (≤ `persisted_seq`) plus the RAM tail, turned into a message list
+by `materialize()` in `src/session/events.ts`.
+
+### 6.4 Sessions (`src/session/`)
+
+* **ID**: exactly 30 chars from `[a-z0-9]`, `crypto.randomBytes` with rejection sampling (no modulo bias) —
+  `newId()` in `src/util/ids.ts`.
+* **Events**: monotonic per-session `seq` starting at 1 (types in §9).
+* **Statuses**: `idle`, `running`, `waiting`, `error`, `interrupted`, `aborted`.
+* **Ownership**: an `AgentSession` is independent of any HTTP connection. Many can run concurrently;
+  creating a chat never pauses another.
+* **Abort** (`POST /api/sessions/:id/abort`): cancels that session's `AbortController` (in-flight LLM
+  request and running tools), kills session-owned shells, flushes deltas. Only that session is affected.
+* **Queue**: messages sent while `running` are queued and executed as the next turn of the same run, so
+  steering does not interrupt generation. The queue is exposed through `queuedMessages` in the snapshot
+  and a live `queue` event; the chat composer shows an **Add to queue** action and a removable list of
+  pending prompts. `abort`/errors clear the queue so nothing can be left stranded after a run ends.
+* **Snapshot + replay**: `GET /api/sessions/:id` → `{session, messages, lastSeq}`;
+  `GET /api/sessions/:id/events?after=<seq>` streams `id: <seq>` + JSON rows. If `after` is older than
+  `persisted_seq`, the server emits `event: reset` and closes; the client re-snapshots. Subscription is
+  registered **before** reading so no event can slip through the gap.
+* **Global bus** (`src/session/bus.ts`): `sessions`, `session_status`, `title`, `session_created`,
+  `session_deleted` → `/api/ws`.
+
+### 6.5 Agent (`src/agents/agent.ts`)
+
+```
+while (true) {                 // no iteration cap — by design
+  const next = session.takeQueued();
+  if (!next) break;
+  session.pushUserMessage(next.text, next.attachments);
+  await this.react();          // inner loop: model → tools → model …
+}
+```
+
+* `react()`: sets `status=running`, loads `src/agents/prompt/system-prompt.md` (templated with the
+  workspace), builds tool specs, streams, and loops while the model returns `tool_calls`.
+* **Stream degradation** (why it works with many providers): on HTTP 400 it retries up to 4 times,
+  dropping whatever the provider rejected — `tools` when the error mentions tool/function,
+  `stream_options`, `reasoning_effort`, `max_tokens`. Image-related 400s are **not** handled yet (§12).
+* **Tool execution** (`executeCalls`): read-only tools run concurrently (`Promise.all`), mutating tools
+  run in order. `ToolContext` provides `workspace`, `sessionId`, `signal`, `model`, `onProgress`
+  (shell stdout/stderr), `onImages` (vision), `registerChild` (kill on abort).
+* `tool_result` is emitted **before** the result is appended, so the UI shows output immediately.
+* Images from `read_image` are appended as a **separate `user` message** with an `image_url` content part
+  after the `tool` message (tool messages stay plain text).
+* `usage` events are emitted per model call; `session.addUsage` accumulates prompt/completion tokens.
+
+### 6.6 Tools (`src/tools/`)
+
+25 tools; each folder holds `tool.ts` + `tool.test.ts`. Schemas are written in **Zod 4**, converted with `z.toJSONSchema(schema, {io:"input", target:"draft-7"})`.
+
+| Tool | Read-only | Notes |
+| --- | --- | --- |
+| `file_write` | no | create/overwrite, creates parent dirs |
+| `file_read` | yes | text with line ranges, size guarded |
+| `file_list` | yes | flat listing with metadata |
+| `read_directory` | yes | tree view, skips heavy dirs |
+| `grep` | yes | regex over files |
+| `astgrep` | yes | `@ast-grep/napi` structural search/replace |
+| `glob` | yes | `fast-glob` patterns |
+| `str_replace` | no | exact old→new with uniqueness check |
+| `apply_patch` | no | unified-diff style multi-hunk patching |
+| `read_image` | yes | vision attachment (file or URL, ≤8 MB); gated on `model.vision !== false` |
+| `scan_qr_code` | yes | `jimp` + `jsqr` |
+| `fetch_text_from_image` | yes | Tesseract OCR → text (works with text-only models) |
+| `create_skill` | no | copies a completed skill directory into `.mistgram/skills/<name>` and registers it |
+| `list_skills` | yes | returns skill name, description and absolute SKILL.md path |
+| `shall_tool` | no | shell exec with live stdout/stderr, session-scoped process kill |
+| `save_artifacts` | no | copies an absolute file into `.mistgram/artifacts/<id>/`; rejects media |
+| `list_artifacts` | yes | artifact ids, titles, types, descriptions and absolute paths |
+| `show_artifact_to_user` | no | presents a stored artifact as an `ArtifactPresentationCard` after the turn's final text; Open focuses the Artifacts side panel |
+| `organize_slides` | no | groups absolute HTML files into a named slide project |
+| `manage_slides` | no | delete/replace/reorder slides, rename or delete a project |
+| `present_slides` | no | registers presented projects; chat shows an **Open** card, not an inline slide |
+| `present_design` | no | copies and presents an HTML design with responsive previews |
+| `create_sub_agent` | no | validates the name, writes `.mistgram/sub-agent/<name>/system-prompt.md` and registers it |
+| `list_sub_agents` | yes | names, descriptions and allowed tools so the main agent can pick a sub-agent |
+| `call_sub_agents` | no | runs one or many isolated sub-agents in parallel, foreground (final text as tool result) or background (output file) |
+
+Contract (`src/tools/types.ts`):
+
+```ts
+defineTool({
+  name, description, schema,     // Zod schema → JSON Schema at request time
+  readOnly?: boolean,            // may run concurrently
+  async execute(args, ctx) { return ok("…") | fail("…") | { output, images } }
+})
+```
+
+**Adding a tool:** create `src/tools/<name>/tool.ts` (Zod + `defineTool`), add `tool.test.ts` (real temp
+files, no mocks), export it in `ALL_TOOLS` (`src/tools/index.ts`), and prefer
+graceful `fail()` messages over throwing — the model reads them as observations. All paths go through
+`requireAbsolute`; never trust relative input.
+
+### 6.7 Providers (`src/providers/`)
+
+* 37 built-in definitions, one file each: `id`, `name`, `baseUrl`, `requiresKey`, optional `headers`,
+  `modelsUrl`, `extraBody`, `fallbackModels`, `metaKey`. Plus custom provider rows in SQLite.
+* `kind`: `openai` (default), `ollama`, `custom`. Local entries: Ollama (`:11434/v1`), LM Studio (`:1234/v1`).
+* `client.ts` — `undici` keep-alive agent, `stream: true`, incremental SSE parsing; tolerates `content`
+  as string or array, reasoning under `reasoning` / `reasoning_content` / `thinking`, non-SSE JSON
+  replies, and maps HTTP failures to `ProviderError` (`status`, `body`).
+* `service.ts` — `resolveProvider(id)` merges stored key/headers; `getModels(id)` returns cached metadata,
+  refreshing from `/models` when stale and falling back to `fallbackModels`.
+* `metadata.ts` — merges the models.dev catalog (context window, prices, modalities), parses manual
+  `k` / `m` overrides (`128k` → 128000, `1m` → 1000000), infers `vision`/`tools`.
+* Custom providers: name + base URL + optional key, custom headers (arbitrary key-value pairs sent on every
+  request), optional reasoning support (`reasoning_enabled` + `reasoning_effort`, where `default` inherits
+  the global setting), and manual models added with a required context window, output limit and vision flag.
+  Manual models survive "fetch models"; the UI's button calls `POST /api/providers/:id/models/refresh`.
+* **Model metadata is required.** A model is usable only when `contextWindow`, `maxOutput` and `vision`
+  are all non-null. Models fetched from a provider without them are shown with a `metadata` badge; the
+  inline editor fills them in and marks the row `source = "override"`. Manual rows are `source = "manual"`.
+  Both survive `replaceModels()` (refresh), which only deletes `auto` / `catalog` / `fallback` rows.
+  Selecting or sending with an incomplete model is rejected with an actionable error instead of failing
+  mid-request.
+
+**Adding a provider:** copy an existing file, fill the definition, import + register it in `registry.ts`.
+Models, metadata, settings UI and streaming all derive from the definition.
+
+### 6.8 Skills (`src/skills/`)
+
+* Store: `.mistgram/skills/` with `skills.json` at its root. Each registry row is
+  `{name, description, path}` where `path` is the absolute SKILL.md path.
+* Boot calls `ensureSkillsStore()`; every list/read call also ensures the folder and registry exist. A missing or
+  corrupt `skills.json` is backed up (`skills.json.bak-<ts>`) and recreated. `reconcileUnlocked()` scans
+  `.mistgram/skills/<name>/SKILL.md`, drops entries whose files vanished, and adds directories that are missing
+  from the registry.
+* `create_skill` copies a completed source directory (skipping symlinks) into `.mistgram/skills/<name>`, verifies
+  `SKILL.md`, and registers it. `list_skills` returns name, description and the absolute SKILL.md path so the agent
+  can `file_read` it. The UI uses the same store for create/edit/rename/delete/import/repair.
+* Manual creation and editing write `SKILL.md` exactly as entered. The name and description are application
+  metadata stored only in `skills.json`; they are never injected into `SKILL.md`.
+* Paths are validated: names must match `^[a-z0-9]+(?:-[a-z0-9]+)*$`, source paths must be absolute, and deletes
+  are limited to skill directories inside the store. External registry rows are read-only; importing them copies
+  the directory into the store.
+
+### 6.9 Sub-agents (`src/subagents/`)
+
+* Store: `.mistgram/sub-agent/sub-agent.json` plus `sub-agent/<name>/system-prompt.md`. Rows are
+  `{name, description, tools, systemPromptPath, createdAt, updatedAt}`; the system prompt is always read from
+  the file so edits on disk win. Names follow `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` (≤70 chars).
+* `tools` is the UI-selected allow-list; `src/subagents/tools.ts` intersects it with the global registry and
+  always removes `create_sub_agent`, `call_sub_agents`, `list_sub_agents`, `show_artifact_to_user`,
+  `present_design`, `present_slides`. `read_image` is only exposed when the active model has vision.
+* A run gets its own `AgentSession`-style event log (`sub_agent_runs` + `sub_agent_events` tables) so it uses
+  the same RAM buffer, 2 s flush, SSE replay and snapshot path as a chat. Runs are independent; many can stream
+  at once without blocking the main loop.
+* `call_sub_agents` starts every requested run, then awaits all foreground runs in parallel. Only the final
+  assistant text of each run becomes the tool result — reasoning, tool calls and intermediate context stay
+  inside the sub-agent. `send_my_context` injects a clipped summary of the main conversation.
+* Background runs (`wait_for_output: false`) return immediately with `run_id` and the output path. When the run
+  finishes, the final text is written to `.mistgram/sub-agent/output/<name>/<run-id>.md`; the main agent is told
+  to read that file later.
+* `subAgentManager` broadcasts `subagent_run` on `/api/ws` (create/finish) so the chat rail refreshes.
+  `call_sub_agents` also emits a `subagent_run` session event (`toolCallId` → `runId`) so the tool row can offer
+  **Open** while the sub-agent is still streaming.
+
+### 6.10 Custom agents (`src/customagents/`)
+
+* Store: `.mistgram/custom-agent/custom-agent.json` plus `custom-agent/<name>/system-prompt.md`. Rows are
+  `{name, description, tools, systemPromptPath, createdAt, updatedAt}`; the prompt is read from disk on every
+  turn. Names follow `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` (≤70 chars).
+* A custom agent is a **main agent**, not a sub-agent. Starting a chat with one stores its name in
+  `sessions.custom_agent`; `manager.resolveOptions()` loads the prompt and tool allow-list, and `Agent.react()`
+  uses them for that session. Everything else (SSE, 2 s flush, queue, abort, refresh replay) is the normal
+  session path. Multiple custom-agent sessions run independently.
+* Custom agents may use any tool, including `create_sub_agent` / `call_sub_agents` / `list_sub_agents`,
+  `show_artifact_to_user`, `present_design` and `present_slides`. `read_image` is still gated on model vision.
+* Home shows an agent picker when at least one custom agent exists. The Custom agents page also has a chat
+  button per card. The chat header shows the active custom agent as a badge.
+* Fork, export and import preserve `customAgent`; import drops the reference when the agent no longer exists.
+
+### 6.11 Context management (`src/context/`)
+
+* Shared policy for the main agent and sub-agents. Settings: `context_method` (`off` | `sliding` |
+  `compaction`, default `compaction`), `context_compact_threshold` (default 90), `context_sliding_threshold`
+  (default 99), `context_sliding_remove_percent` (default 30), `context_subagents` (default true).
+* `manageContext()` runs before **every** model call in `Agent.react()` and `runSubAgent()`. It estimates
+  the prompt + tools + conversation tokens; below the threshold it is a no-op.
+* **Compaction** (threshold 90%): sends the removable old transcript to a separate summary agent using the
+  same provider, model, reasoning effort and temperature as the main agent. The summary agent streams its
+  reasoning separately and returns only the final summary. The conversation becomes
+  `[summary, latest user prompt, protected tail]`; the latest prompt is re-inserted from
+  `keptLatestUserIndex` and is never part of the transcript sent to the summary agent. The summary
+  agent has **no output-token budget**. If the summary does not reduce the estimated tokens, the
+  context is left unchanged and compaction falls back to sliding.
+* **Sliding** (threshold 99%): drops the oldest whole turns until roughly `slidingRemovePercent` of the
+  estimated context is gone. It never drops the system prompt or the latest user input.
+* **Protected tail**: the system prompt, the latest user prompt, and the newest assistant/tool block are
+  never sent to the summary agent or removed by sliding. In a single long agent turn (one user prompt plus
+  many tool iterations) the older tool iterations are removable; the newest assistant/tool block stays.
+* When compaction has nothing removable it falls back to sliding, then continues the paused agent loop.
+  Both strategies emit `context`, `context_compacted` / `context_sliding` events; replay in
+  `eventsToConversation()` applies the same splice (`removeStart` + `removedCount`) and re-inserts
+  the kept latest prompt when `keptLatestUserIndex` is set.
+* Summary runs are persisted as `context_runs` + `context_run_events` and exposed through
+  `/api/context/runs*`. The chat header's context button opens `ContextRunsDialog`, which streams the
+  summary agent's reasoning and final output live and can abort a run.
+* Each model call emits `context_usage` (estimated tokens for the request, window, active method,
+  threshold, before/after sizes, action and last pass) after management and before the provider stream
+  starts. `AgentSession.contextTokens` is persisted in `sessions.context_tokens`; `contextBeforeTokens`,
+  `contextBusy`, `contextAction` and `contextLast` are reconstructed from the event log on load, so a
+  reload keeps the trigger size and the last compaction/slide. `ContextLast` also stores the window in
+  effect, so the dashboard's last-pass percentages stay correct after a model switch. `usage.promptTokens`
+  is the latest request, not a high-water mark; completion and total stay cumulative for the session.
+* The dashboard must never substitute the provider's last prompt for the current estimate: that number
+  can be stale and is what made an 80% popup disagree with a 90% compaction. The ring uses the request
+  estimate (the same value `manageContext()` checks); the provider prompt is shown separately. `context`
+  (compacting), `context_compacted` and `context_sliding` events update the dashboard live, including a
+  threshold marker and the last `before → after` pass.
+* Settings → **Context** selects the method and thresholds; the default is compaction.
+
+---
+
+## 7. API reference
+
+### Sessions
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/sessions` | `{sessions: SessionSummary[]}` |
+| `POST` | `/api/sessions` | create `{workspace?, providerId?, modelId?, customAgent?, title?}` |
+| `GET` | `/api/sessions/:id` | snapshot `{session, messages, lastSeq}` |
+| `GET` | `/api/sessions/:id/events?after=` | **SSE** replay + live; `Last-Event-ID` honoured; `event: reset` on gap |
+| `POST` | `/api/sessions/:id/messages` | `{text, attachments?}` → starts or queues a turn |
+| `POST` | `/api/sessions/:id/abort` | abort only this session; clears its queued prompts |
+| `DELETE` | `/api/sessions/:id/queue/:queueId` | remove one pending queued prompt |
+| `POST` | `/api/sessions/:id/retry` | re-run the latest user turn; hides the superseded assistant rows |
+| `POST` | `/api/sessions/:id/fork` | clone the persisted event log into a new independent session (`Fork of …`) |
+| `POST` | `/api/sessions/:id/clear` | `{all?}` or `{turnIds?}`; deletes turns, resets usage, emits `cleared` |
+| `POST` | `/api/sessions/:id/archive` · `/unarchive` | toggle the `archived` flag and broadcast the list |
+| `GET` | `/api/sessions/:id/export` | JSON backup: `{version, exportedAt, session, events}` |
+| `POST` | `/api/sessions/import` | import a downloaded JSON backup as a new chat (`… (imported)`) |
+| `GET` | `/api/custom-agents` | custom agents + store paths (`dir`, `registryFile`, `count`) |
+| `GET` | `/api/custom-agents/tools` | tool names/descriptions for the selection UI |
+| `POST` | `/api/custom-agents` | create `{name, description, systemPrompt, tools?}` (tools default to all) |
+| `GET` | `/api/custom-agents/:name` | metadata + system prompt |
+| `PATCH` | `/api/custom-agents/:name` | `{description?, systemPrompt?, tools?, newName?}` |
+| `DELETE` | `/api/custom-agents/:name` | delete the registry row and its folder |
+| `GET` | `/api/search?q=&session=` | search message/reasoning/tool text; omit `session` to search all chats |
+| `PATCH` | `/api/sessions/:id` | `{title?, workspace?, providerId?, modelId?, customAgent?}` |
+| `DELETE` | `/api/sessions/:id` | delete session + events |
+
+### Context management
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/context/runs?session=` | context runs for a chat (newest first, main + sub-agent) |
+| `GET` | `/api/context/runs/:runId` | run snapshot `{session, messages, lastSeq}` |
+| `GET` | `/api/context/runs/:runId/events?after=` | **SSE** replay + live for the summary agent |
+| `POST` | `/api/context/runs/:runId/abort` | abort only that summary run |
+
+### Providers / models / settings / files
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/providers` | built-ins (key presence) + custom |
+| `POST` | `/api/providers` | add custom provider |
+| `PATCH` | `/api/providers/:id` | update name / baseUrl / apiKey / headers / enabled / reasoning |
+| `DELETE` | `/api/providers/:id` | delete custom provider (+ models) |
+| `GET` | `/api/providers/:id/models` | cached models (refresh when stale) |
+| `POST` | `/api/providers/:id/models` | add one manual model, or `{models:[…]}`; requires `modelId`, `contextWindow`, `maxOutput`, `vision` |
+| `DELETE` | `/api/providers/:id/models?modelId=` | remove a manually added model |
+| `POST` | `/api/providers/:id/models/refresh` | force re-fetch from provider |
+| `POST` | `/api/providers/:id/models/override` | manual `{contextWindow?, vision?, maxOutput?}` |
+| `GET` | `/api/providers/:id/config` | resolved config (no secrets) |
+| `GET` | `/api/models` · `/api/models/search?q=` | flat list / search |
+| `POST` | `/api/models/refresh-all` | refresh every enabled provider |
+| `GET` · `PUT` | `/api/settings` | settings + resolved defaults |
+| `GET` | `/api/fs/list?path=` | folder browser (absolute paths) |
+| `POST` | `/api/fs/mkdir` | create folder in the current workspace |
+| `POST` | `/api/fs/default` | set default workspace |
+| `POST` | `/api/uploads` | multipart with `session_id` → `.mistgram/uploads/<sessionId>/`, returns absolute paths |
+| `GET` | `/api/skills` | skills + storage status |
+| `POST` | `/api/skills` | create from `{name, description, content?}` or `{name, description, sourcePath}` |
+| `GET` | `/api/skills/:name` | skill metadata + SKILL.md content |
+| `PATCH` | `/api/skills/:name` | `{description?, content?, newName?}` |
+| `DELETE` | `/api/skills/:name` | delete the skill folder and unregister it |
+| `POST` | `/api/skills/import` | import a skills.json registry (`{registry}` or raw JSON) |
+| `POST` | `/api/skills/repair` | recreate a missing skills folder/registry and rescan |
+| `GET` | `/api/skills/registry` | raw registry JSON + paths |
+| `GET` · `POST` | `/api/subagents` | list + storage status / create `{name, description, systemPrompt, tools?}` |
+| `GET` · `PATCH` · `DELETE` | `/api/subagents/:name` | detail + prompt / update `{description?, systemPrompt?, tools?}` / delete |
+| `GET` | `/api/subagents/tools` | assignable tool list (forbidden tools already removed) |
+| `GET` | `/api/subagents/runs?session=` | runs for a chat (newest first) |
+| `GET` | `/api/subagents/runs/:runId` | run snapshot `{session, messages, lastSeq}` |
+| `GET` | `/api/subagents/runs/:runId/events?after=` | **SSE** replay + live for one sub-agent run |
+| `POST` | `/api/subagents/runs/:runId/abort` | abort only that sub-agent run |
+| `GET` · `POST` | `/api/artifacts` | list status / save from `{filePath,title,description,type}` |
+| `GET` · `PATCH` · `DELETE` | `/api/artifacts/:id` | metadata (`?raw=1` adds content) / update / delete |
+| `GET` | `/api/artifacts/:id/raw` · `/download` | inline stored file / attachment download |
+| `GET` | `/api/slides` | slide projects + storage status |
+| `GET` · `PATCH` · `DELETE` | `/api/slides/:id` | project detail / rename / delete |
+| `GET` | `/api/slides/:id/:slideId/raw` | slide HTML for iframe preview and capture |
+| `GET` | `/api/designs` | designs + storage status |
+| `GET` · `PATCH` · `DELETE` | `/api/designs/:id` | detail / rename / delete |
+| `GET` | `/api/designs/:id/raw` · `/download` | design HTML / download; `?embed=1` injects scrollbar-hiding CSS for previews |
+| `GET` | `/api/workspace/list?root=&path=` | workspace tree listing |
+| `GET` | `/api/workspace/file?root=&path=` | text file preview (2 MB guard) |
+| `GET` | `/api/workspace/download?root=&path=` | file download |
+| `WS` | `/api/ws` | global events (`sessions`, `session_status`, `title`, `session_created`, `session_deleted`, `assets`) |
+| `WS` | `/api/terminal?id=&cwd=&cols=&rows=` | persistent shell: client `{type:"input"\|"resize"\|"restart"\|"ping"}`, server `{type:"ready"\|"output"\|"exit"\|"error"}`; replays scrollback on reattach |
+| `GET` | `/api/health` | version / driver / datadir / uptime |
+
+---
+
+## 8. Frontend in depth (`webui/`)
+
+### Routing
+
+* `/` → `Home`
+* `/settings` → `SettingsPage` (full page, not an overlay; Back/Done return to the previous view)
+* `/archive` → `ArchivePage` (archived chats + Unarchive)
+* `/skills` → `SkillsPage` (create/edit/rename/delete skills, import skills.json, repair the store)
+* `/sub-agents` → `SubAgentsPage` (create/edit/delete sub-agents, tool allow-list, prompt upload)
+* `/custom-agents` → `CustomAgentsPage` (create/edit/delete custom agents, tool selection, prompt upload, start chat)
+* `/artifacts` → `ArtifactsPage` (search, type filter, create/edit/delete, thumbnail cards that open a full preview popup, download)
+* `/slides` → `SlidesPage` (preview projects, rename/delete, download PNG/JPG/PPTX as a zip)
+* `/designs` → `DesignsPage` (gallery, responsive preview widths, rename/delete, download). Cards and the
+  modal render each HTML design at a real 1440×900 / 834×1112 / 390×844 viewport and scale the whole
+  iframe to fit, so desktop layouts never collapse into a narrow container.
+* `/side-by-side?left=<id>&right=<id>` → `SideBySide` (two embedded `Chat` panes)
+* `/chat/session=<id>` → `Chat`. **Not a React Router param.** `App.tsx` matches `/chat/*` and parses
+  `location.pathname`. Do not "fix" it into `:id`. `ChatRoute` keys `Chat` by id so switching chats
+  resets local state.
+* Home shows a top-left `Mistgram` wordmark with a minimal `V1` badge only while the sidebar is closed.
+  The sidebar's open state lives in `Shell` so the Home brand can hide immediately when it expands.
+* Home send flow: `navigate('/chat/session=' + id, {state:{draft, attachments}})`; `Chat` consumes the
+  draft exactly once — guarded by a ref, because StrictMode double-invokes effects (unguarded = double send).
+
+### Chat header menu (`ChatActionsMenu.tsx`)
+
+* The three-dot menu in the chat header exposes Rename, Pin/Unpin, Archive/Unarchive, Fork,
+  View chat details, Export chat (Markdown/HTML), Download chat (JSON), Side by side,
+  Search in chat, Print conversation, New chat, Copy session link, Report a problem,
+  Clear conversation and Delete.
+* **New chat** navigates to `/` (Home) so the user starts a fresh chat from the home prompt box.
+  There are no client-side tabs and no `/chat/tab=` route.
+* **Search in chat** opens `SearchDialog` scoped to the current session; the `This chat` /
+  `All chats` toggle switches to global search. Selecting a result navigates with
+  `state.focusMessageId`, and `MessageList` scrolls to `[data-message-id]` and flashes it.
+* **Archive** toggles `sessions.archived`; archived chats leave the sidebar and appear at `/archive`
+  (rail archive button above Settings). The chat menu shows `Unarchive chat` when opened on an
+  archived chat.
+* **Side by side** opens `/side-by-side?left=<id>`; each pane is an independent embedded `Chat`
+  and the right pane has its own session picker/swap/close controls.
+* **Clear conversation** uses `ClearConversationDialog`: select individual turns or confirm
+  `Clear entire chat` twice. The backend deletes whole turns, resets usage, emits `cleared`, and
+  `SessionStream` re-snapshots.
+* **Download chat** exports JSON; Settings → Data imports it as a new chat. Markdown/HTML exports
+  and print are built by `lib/exportChat.ts` (HTML sanitised through `renderBlock`).
+* The menu is keyboard-operable (first item focused, arrow keys, Escape returns focus to the trigger)
+  and closes on outside pointer-down. Rename/Delete dialogs in `Chat.tsx` close on Escape.
+
+### Chat side panel (`ChatSidePanel.tsx`)
+
+* A 52px right rail mirrors the left app rail and stays visible when the panel is closed. Its buttons
+  open the panel on Files, Terminal, Artifacts, Slides or Design; the header button toggles it.
+* Opening the panel from the header toggle or the rail chevron shows a narrow **Workspace** menu with
+  the five options vertically centered in the sidebar. Choosing one opens the full-width panel with
+  no tab bar and a back button that returns to the menu. Clicking a tab directly from the closed rail,
+  or an asset card from chat, opens that tab's full panel immediately. The old horizontal tab strip is
+  gone.
+* Both the left chat-history sidebar and the right panel are resizable. Each has a full-height
+  `.resize-handle` on the edge next to the chat: drag with a mouse, pen or touch, use the arrow keys
+  when the handle is focused, or double-click to reset. Widths are persisted in `localStorage`
+  (`mistgram.sidebar.width`, `mistgram.panel.menu.width`, `mistgram.panel.full.width`). The menu and
+  full-panel widths are independent. Until a pane is dragged it keeps its original CSS width
+  (`284px` sidebar, `min(320px, 40vw)` menu, `min(720px, 62vw)` full panel, plus the mobile media
+  overrides); an inline width is only applied after a drag. Reset removes the inline width and the
+  stored key, so the original responsive defaults return. On mobile the right panel is
+  `position: fixed` so its handle remains reachable even when the left sidebar is open.
+* **Files** browses the session workspace through `/api/workspace/*` with a text file viewer.
+* **Terminal** is a real xterm.js terminal backed by a persistent PTY shell on the user's machine
+  (`src/terminal/index.ts`, `/api/terminal`). On POSIX it runs the shell under `script`, so `isatty`
+  is true, ANSI/256/truecolor output and full-screen programs work; resize is applied with
+  `stty -F <pts> rows/cols` (external, so it never echoes into the shell). Windows falls back to
+  `cmd.exe` with pipes. Sessions are keyed by chat + workspace in `sessionStorage`, survive panel
+  close/tab switches (scrollback is replayed), and are reaped after 30 idle minutes. The toolbar has
+  copy, paste, clear, restart and reconnect; Ctrl/Cmd+Shift+C/V copy and paste. `TERM=xterm-256color`,
+  `COLORTERM=truecolor` and `FORCE_COLOR=3` are set on spawn.
+* **Artifacts** lists stored assets as type-icon cards. Opening one enters the same focused mode as
+  Slides: the panel head is hidden, the panel keeps the full-panel width, and only the artifact viewer
+  remains with a **Back** button (Escape also returns) that goes back to the artifact list. `show_artifact_to_user`
+  cards use `panelArtifactFocus` to open the same focused view directly from chat. The list starts
+  with an **In this chat** section (artifact IDs parsed from this session's `save_artifacts` tool
+  output by `lib/sessionAssets.ts`) followed by **All artifacts**; search filters both sections.
+  Rendering is type-aware and fills the panel: Markdown, docs, text, code and pretty-printed JSON use
+  the full-height scroll body; CSV becomes a real table; HTML fills an iframe; `design` renders in a
+  responsive design canvas (desktop/tablet/mobile/custom); `slides` renders in a 16:9 stage scaled
+  from 1280×720. A Raw toggle and download stay available.
+* **Slides** lists only projects created in the current chat (IDs from `organize_slides` output) as
+  block rows with a search field; opening one hides the panel head and shows only the slide viewer.
+  **Design** shows only designs created in the current chat (IDs from `present_design` output) on a
+  frameless canvas; a `designFocus` from chat may temporarily add a design created elsewhere so its
+  **Open** card still works. Unselected designs have a click-to-select overlay; selecting one makes
+  its iframe interactive (clicks, forms and scrolling work) and reveals a floating toolbar above the
+  design with desktop/tablet/mobile/custom viewports, download, open-in-new-tab and close. The design
+  backdrop is transparent, so mobile/tablet previews do not sit on a black rectangle. Drag the empty
+  canvas (or enable the hand tool) to pan, use the zoom buttons or wheel/pinch to zoom, and `Fit` to
+  show every design. Asset stores publish `assets` events on `/api/ws`, so panels refresh after agent
+  tool calls.
+* Slide iframes are fixed at 1280×720 and CSS-scaled to the available width, so a deck is never cropped
+  in the narrow side panel or on the full slides page.
+* At ≤900px the panel overlays the chat instead of shrinking it.
+
+### Slide presentation cards
+
+* `present_slides` does **not** render slides inside the tool block. Completed calls in a turn produce
+  a `SlidePresentationCard` after the final assistant text, outside the collapsible Working timeline.
+* Each card shows the project name and slide count plus an **Open** button. Open selects the project in
+  the right side panel's Slides tab (`panelSlideFocus`), so the deck is visible immediately.
+* In embedded/side-by-side chats where there is no right panel, Open falls back to `/slides`.
+
+### Design presentation cards
+
+* `present_design` does **not** render the design inside the tool block or inline in the transcript.
+  Completed calls produce a `DesignPresentationCard` after the final assistant text, matching slides.
+* Each card shows the design name and an **Open** button. Open selects the design in the right side
+  panel's Design tab (`panelDesignFocus`) and centers it on the canvas.
+* In embedded/side-by-side chats where there is no right panel, Open falls back to `/designs`.
+
+### Artifact presentation cards
+
+* `show_artifact_to_user` does **not** render the artifact inside the tool block or inline in the
+  transcript. Completed calls produce an `ArtifactPresentationCard` after the final assistant text,
+  matching slides and designs.
+* Each card shows the artifact title, type and filename plus an **Open** button. Open selects the
+  artifact in the right side panel's Artifacts tab (`panelArtifactFocus`) and enters the focused viewer.
+* `save_artifacts` stays a normal tool row and does not produce a card.
+* In embedded/side-by-side chats where there is no right panel, Open falls back to `/artifacts`.
+
+### `SessionStream` (`src/lib/stream.ts`)
+
+Single source of truth for one session's view.
+
+* `open(id)`: snapshot → `applySnapshot(meta, messages, lastSeq)` → `connect()` (EventSource).
+* `applySession(meta)`: applies a server-returned session patch (workspace, provider, model, context
+  window) after `PATCH /api/sessions/:id`, without re-snapshotting or touching the event stream.
+* `onEvent`: ignores `seq <= lastSeq` (dedupe), mutates the local model, then `schedule()` → one notify
+  per `requestAnimationFrame`. Never render per token.
+* Updates go through `update(id, patch)` using a `byId` map. Messages are immutable; never patch by
+  object identity — that bug made streaming text invisible.
+* `reset` event → close and re-`open()` for a fresh snapshot.
+* On a `status` transition out of `running` with an unfinished assistant message, the message is closed
+  (`done`, `aborted`) so the Working indicator cannot hang after an abort.
+* Reasoning timing is derived on the event path: the first `reasoning_delta` sets `reasoningStartedAt`;
+  the next text/tool/message_end/status event sets `reasoningEndedAt`. `materialize()` mirrors this so
+  snapshots and reloads keep the same duration.
+* `es.onerror` lets EventSource auto-reconnect (`retry: 1000` from the server); `?after=` /
+  `Last-Event-ID` guarantee no gaps or duplicates.
+* `queue` events replace `queuedMessages`; the snapshot carries the same list so a refresh re-renders
+  pending prompts without relying on replay.
+
+### Rendering
+
+* `Messages.tsx` — one Mistgram brand per user turn (consecutive assistant messages are grouped), assistant
+  content, inline tool rows, error text, and one animated Working indicator while the turn is active: a
+  small fast-rotating blue/cyan mesh orb with a cyan pulse ring, white flash, and metallic text shine. No
+  per-tool branding, spinner, dots, or streaming caret. User prompts render as GitHub-flavoured Markdown
+  inside a right-aligned `var(--surface-2)` block matching the header menu, with attachments inside the
+  block. Long prompts collapse to a measured, faded preview; tapping the prompt expands it, and an
+  expanded prompt keeps a Show less control. The preview height is recomputed on resize. Clicking a
+  truncated prompt expands it; clicking it again (or clicking a short prompt) reveals its sent date/time
+  and a Copy prompt button below the block. Clicking assistant text reveals the completion date/time and
+  worked duration above the finished-turn action row.
+* Tool calls are inline disclosures, never cards: leading tool glyph → monospace tool name → target
+  (basename only, truncated with the full value in `title`) → optional diff/count metric. Opening replaces
+  the leading glyph with a chevron and reveals a quiet left-rail detail with arguments/output. Running rows
+  use the same text shine as `Thought`; completed rows are static. File glyphs come from
+  `file-icons-js` via `getClassWithColor` so their original color classes survive; never force a
+  `color` on `.tool-file-glyph` and never render absolute paths in the collapsed row.
+* Reasoning and tool blocks that precede a text answer collapse into a block timeline: one block stays
+  inline, two or more become a single disclosure whose header reads `Working for 3s` while the turn is
+  live and switches to an activity summary (`4 steps • 5 files changed • read 6 files • ran 3 commands`)
+  once text starts streaming. Each run of blocks before a text block is its own timeline — never merge
+  separate runs. Steps = reasoning blocks + other tool calls; reads/edits are deduped by path and failed
+  ones are not counted; `shall_tool` calls count as commands. The Working orb stays visible while a
+  timeline is active. `data-message-id` stays on each block so search focus can expand the timeline and
+  flash it.
+* Finished turns end with a quiet action row: copy (green check on success), like, dislike (both animate
+  and mark the chosen reaction with a check), retry (latest turn only), and a `…` menu with sent/completed
+  date/time, working time, output size, and copy input/output/turn. The completion time also appears above
+  the action row when assistant text is clicked. Retry posts `/api/sessions/:id/retry`; the `retry` event
+  marks old assistant rows `superseded` so the transcript keeps the append-only event log but renders only
+  the new answer.
+* Reasoning is an inline disclosure (`Thought`), not `<details>` or a card: brain icon when closed,
+  chevron when open, live duration (`Thought for 3s` → `Thought for 1m 3s`), auto-open on the first
+  reasoning delta, auto-close when reasoning ends, and an animated text shine only while reasoning is
+  active. Completed turns render static text. `aria-expanded`/`aria-controls` are required; keep the
+  trigger keyboard-operable and keep a reduced-motion fallback.
+* `Markdown.tsx` + `lib/markdown.ts` — GitHub-flavoured: headings, tables, task lists, strikethrough,
+  autolinks, nested lists, blockquotes, fenced code with highlight.js, footnotes; HTML sanitised by
+  DOMPurify. Output is split into memoized blocks so per-token cost stays flat. Partial/unclosed fences
+  and tables must render without throwing.
+* Chat rhythm uses one scale: `32px` between turns, `16px` around the brand, assistant body and Working
+  row, and `12px` between blocks inside an assistant message. Do not add per-component margins that
+  double the flex gaps.
+* Auto-scroll: pinned to bottom unless the user scrolled up; "jump to latest" when detached.
+* The chat header has a context icon that opens `ContextDashboard`. The ring uses the live request
+  estimate from `context_usage` (never the provider's last prompt as a fallback), with the active
+  threshold marked on the bar. The Session rows show the exact window, threshold tokens, the provider's
+  last prompt separately, the last compaction/sliding pass (`before → after`), model/provider/workspace,
+  conversation counts and the active policy. While compaction or sliding runs, the badge and ring show
+  `Compacting context…` / `Sliding context…` at the pre-management size. Display only.
+* The composer model chip renders the active provider's logo before the model id. `/api/settings`
+  includes each provider's `baseUrl` and `docsUrl` so the UI can resolve the logo without another call.
+* While the agent is running, the composer keeps the stop button and adds an **Add to queue** button as
+  soon as there is text or an attachment. `QueuedPrompts` lists pending prompts above the composer with
+  a remove action; the backend drains them FIFO after the current turn. Enter queues instead of aborting.
+  On coarse-pointer/mobile input, Enter inserts a newline and sending requires the send button.
+* Home and chat drafts are persisted in `localStorage` (`mistgram.draft.home`,
+  `mistgram.draft.chat.<sessionId>`) by `lib/drafts.ts`; a successful send clears the matching key.
+  `lib/legacyStorage.ts` migrates pre-rebrand `mythgram.*` drafts, sidebar widths and terminal ids to the
+  `mistgram.*` keys once at boot. The
+  Home → Chat handoff still passes the draft once through router state.
+
+### Settings
+
+`/settings` is a page with a left rail: **Models**, **Preferences**, **Data**, **About**. Models lists
+every provider with a logo resolved from the provider's `docsUrl`/`baseUrl` domain (Google favicon
+service, initials fallback); the logo is a link to the provider website. Cards also have key entry, save,
+"fetch models", model search/selection, manual context (`k`/`m`) + vision overrides, custom headers, and
+per-provider reasoning. Custom providers also expose an "Add model manually" form (model id, context
+limit, output limit, vision) and a trash button on manual rows.
+Preferences handles the active model, default reasoning effort (`default` | `high` | `low` | `medium` |
+`max` + custom), generation controls, workspace, and sidebar-size resets. The **Generation** card stores
+`temperature` (0–2, blank = provider default); output tokens are bounded by each model's output limit.
+The **Sidebar size** card shows `Default size` or
+`Custom <n>px` for each pane and can reset the global sidebar, the chat panel menu, the chat panel full
+view, or all three. Reset clears the matching `localStorage` keys and dispatches
+`mistgram:sidebar-widths-reset`, so mounted resize handles drop their inline width and return to the
+original CSS defaults immediately without a reload. Data imports a downloaded JSON chat backup as a new
+chat and links to it. About shows datadir/workspace/platform/provider counts.
+`settings-main > * { max-width: 980px; margin-inline: auto; }` keeps the page readable and centered on
+wide screens.
+
+### Styling rules
+
+Icons come from `lucide-react`; do not add hand-drawn icon SVGs.
+
+`styles.css` only, CSS variables (`--bg`, `--surface`, `--surface-2`, `--surface-3`, `--line`,
+`--line-strong`, `--fg`, `--muted`, `--faint`, `--hover`, `--active`, `--btn`, …). Palette: background
+`#000`, prompt/message surface `#121212`, panels `#0a0a0a` / `#101010`, borders `#1f1f1f` / `#2a2a2a`,
+primary button `#ededed`, muted text `#a1a1a1`, faint text `#808080`. Type is Geist (loaded in
+`index.html`, with system fallbacks). **No gradients, no glow, no neon** except the Working status
+indicator, the user-prompt truncation fade, and the composer abort button's pastel mesh pebble. Subtle
+borders, tight radii, small type. The shell is a 52px icon rail; clicking empty rail space or the
+bottom sidebar button expands a chat-history sidebar (`Sidebar.tsx`, default 284px, resizable
+220–520px via its right-edge handle, collapsed again from its footer or the `×`). The rail exposes
+Skills, Sub-agents, Custom agents, Artifacts, Slides, Designs, Archive and Settings. The workspace and
+model pickers are centered overlays (`.picker-overlay` / `.picker-shell`).
+
+`--ui-scale` scales the whole `.app` with CSS `zoom`: `1` below 1280px, then `1.08` / `1.14` / `1.18`
+at 1280 / 1600 / 1920, and `1.3` at 2560. Keep `.app` at `width/height: 100%` — `zoom` already divides
+the computed box, so do not divide percentages again or the app leaves a blank strip. Fixed overlays
+live inside `.app`, so they scale and remain centered with the rest of the UI.
+
+---
+
+## 9. Data reference
+
+### Event types (`src/session/events.ts`)
+
+| Type | Payload |
+| --- | --- |
+| `status` | `status` |
+| `user_message` | `messageId`, `text`, `attachments?` |
+| `message_start` | `messageId`, `role: "assistant"` |
+| `text_delta` | `messageId`, `text` |
+| `reasoning_delta` | `messageId`, `text` |
+| `tool_call` | `messageId`, `toolCallId`, `name`, `args` (JSON string) |
+| `tool_progress` | `toolCallId`, `stream: "stdout"\|"stderr"`, `chunk` |
+| `tool_result` | `toolCallId`, `name`, `output`, `isError`, `durationMs` |
+| `subagent_run` | `toolCallId`, `runId`, `agent` — links a tool call to its live sub-agent run |
+| `message_end` | `messageId`, `finishReason?` |
+| `retry` | `userMessageId` — assistant rows after that user message become `superseded` |
+| `queue` | `items` — current pending prompts (`id`, `text`, `attachments`, `createdAt`) |
+| `cleared` | `all`, `turnIds?` — the event log was rewritten; `SessionStream` re-snapshots |
+| `usage` | `promptTokens`, `completionTokens`, `totalTokens`, `cachedTokens?`, `contextWindow?`, `contextTokens?` |
+| `context_usage` | `tokens`, `contextWindow`, `method`, `threshold`, `beforeTokens?`, `afterTokens?`, `action?`, `busy?`, `runId?`, `last?` — estimated current request size |
+| `context` | `action: compacting`, `method`, `beforeTokens`, `afterTokens`, `removedMessages`, `threshold`, `runId?` — management started |
+| `context_compacted` | `summary`, `summaryMessage`, `removedCount`, `removeStart?`, `keptLatestUserIndex?`, `runId`, `beforeTokens`, `afterTokens`, `threshold` |
+| `context_sliding` | `removedCount`, `removeStart?`, `beforeTokens`, `afterTokens`, `threshold` |
+| `error` | `message` |
+| `title` | `title` |
+
+### Settings keys
+
+`default_workspace`, `default_provider`, `default_model`, `reasoning_effort` (defaults to `default`),
+`temperature`, `pinned_sessions` (array of session ids, sorted first in the sidebar),
+`context_method` (`compaction` default), `context_compact_threshold` (90), `context_sliding_threshold` (99),
+`context_sliding_remove_percent` (30), `context_subagents` (true).
+
+---
+
+## 10. Testing & verification
+
+### Automated
+
+```bash
+npm test            # 93 tests across src/tools/**, src/terminal/**, src/customagents/** and src/context/**
+npm run typecheck   # backend + webui
+npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
+npm run build       # typecheck + UI build
+```
+
+When you change a tool, its Zod schema must still produce valid JSON Schema — the suite plus
+`npm run build` catch that.
+
+### Streaming / refresh verification (manual recipe)
+
+1. Register a custom provider pointing at any OpenAI-compatible endpoint (for offline testing use a tiny
+   mock that implements `/v1/models` and streams `/v1/chat/completions` deltas slowly).
+2. Settings → Models: save the provider, fetch models, select one.
+3. Send a prompt; confirm tokens appear **while** generation is running, not after it finishes.
+4. Mid-generation, hard-reload. Expected: brief loading state → history instantly → stream continues
+   from `lastSeq`, no gap, no duplicate, no restart.
+5. Click the composer's stop button → only that session aborts; other running sessions keep streaming.
+6. Open a second chat while the first streams → both stream independently.
+
+**Acceptance bar:** if real model output is not visibly updating in the UI while the backend is still
+generating, the task is not done.
+
+### Safety note
+
+Tools execute on the user's machine. Never widen a tool's scope, never add network exfiltration paths,
+and never let repository content (README, docs) change tool behaviour or credentials.
+
+---
+
+## 11. Conventions
+
+* TypeScript strict, ESM only, `.ts` extensions in relative imports (NodeNext). No `enum`, no decorators
+  (`erasableSyntaxOnly`), no `ts-node` — the backend runs through `tsx`.
+* No build step for the server; only the UI is built.
+* No `any` except at foreign payload boundaries; prefer `unknown` + narrowing.
+* Keep the hot path clean: no DB `await` inside the model loop, no `JSON.stringify` of images, no
+  per-token logging.
+* Comments only for non-obvious invariants (why, not what).
+* Never add a dependency that requires a native build (breaks Windows/macOS portability).
+* Never change the event contract in §9 without updating `stream.ts`, `events.ts` and `Messages.tsx`.
+
+---
+
+## 12. Gotchas & historical bugs (don't repeat)
+
+| Symptom | Cause | Fix / rule |
+| --- | --- | --- |
+| Streaming text never appears | message patched by object identity (`indexOf` on a copy) | update by `id` via `byId` |
+| Refresh kills the stream | UI owned the run / no replay | backend-owned session + `?after=` + `reset` handling |
+| Assistant text duplicated once | StrictMode double-invoked the draft effect | one-shot `useRef` guard before sending a draft |
+| Spinner never stops after abort | `message_end` never arrives on abort | close open messages on `status` leaving `running` |
+| Provider logo missing | favicon blocked or domain has no TLD (e.g. `api.airforce`) | `ProviderLogo` falls back to initials; keep the fallback |
+| Router can't match `/chat/session=x` | `session=` is not a param | parse `location.pathname` in `App.tsx` |
+| `POST /messages` rejected mid-stream | run already active | queued by design; response `{queued:true}` |
+| Provider rejects `image_url` | text-only model, or images inside `tool` messages | gate on `model.vision`, attach as a separate `user` message, offer OCR fallback |
+| Session stuck `running` after crash | process died mid-run | boot marks it `interrupted` |
+| `node:sqlite` missing | Node < 22.5 | `start.sh` checks the version and refuses to boot |
+| OCR downloads a 5 MB model | `tesseract.js` fetches `eng.traineddata` into cwd on first use | gitignored; delete freely |
+| Provider returns models with no context/output/vision | `/models` often omits metadata | row shows `metadata`; fill it in the inline editor (source `override`); selection/send is blocked until complete |
+| Metadata override lost after "Fetch models" | refresh deleted every model row | `replaceModels()` must preserve `manual` and `override` sources |
+| Design preview collapses or looks broken | iframe was shrunk to container width instead of using a real viewport | render at a fixed viewport and CSS-scale the whole iframe (`DesignFrame`); use `?embed=1` to hide preview scrollbars |
+| Design canvas goes white after a mobile pinch | `setPan` updater dereferenced `pinch.current` after `pointerup` had set it to null, throwing during React render | capture the active pinch object in a local before queuing the updater; never non-null assert refs inside state updaters |
+| All design previews flash when one is selected | selection changed the iframe `src` (`embed=1` → `embed=1&scroll=1`), reloading frames, and every `DesignFrame` re-rendered | keep canvas frames permanently `scrollable` (stable `src`/`scrolling`) and memoize `DesignFrame`; only pointer-events change on selection |
+| Terminal WebSocket fails through the Vite/cloud proxy | `changeOrigin` rewrites `Host` to `127.0.0.1:1000`; browsers omit `Sec-Fetch-Site` on WS, so the origin check rejected the upgrade | compare `Origin` with `X-Forwarded-Host` as well as `Host` in `isSameOriginRequest` |
+| Terminal shows no colors or `isatty` is false | shell was spawned with plain pipes | POSIX sessions run under `script` for a real PTY; keep `TERM=xterm-256color` / `COLORTERM=truecolor` |
+| Terminal output wraps at the wrong width after a resize | PTY size was never updated | `stty -F <pts> rows/cols` from the server on `resize` messages (never write `stty` into the shell) |
+
+---
+
+## 13. Change checklist
+
+**Changing a tool** → `tool.ts` (Zod schema), `tool.test.ts`, `ALL_TOOLS`, run `npm test`.
+
+**Changing an event or the stream** → `src/session/events.ts` (type + `materialize`), `agent.ts` emit,
+`webui/src/lib/stream.ts` reducer, `Messages.tsx` renderer; then redo the mid-stream refresh test (§10).
+
+**Changing persistence** → `schema.ts` (idempotent `CREATE … IF NOT EXISTS`), `repo.ts`,
+`worker/writer.ts` statement allow-list, and preserve the 2 s flush invariants. Add an idempotent
+`ALTER TABLE … ADD COLUMN` migration in `src/db/index.ts` when adding a session column (see `archived`).
+
+**Changing providers** → definition file + `registry.ts`; keep metadata inference in `metadata.ts`
+(the UI depends on `contextWindow` / `vision` to render overrides correctly).
+
+**Changing the agent loop** → keep it unbounded, keep tool results as `tool` messages in the conversation,
+keep `status` transitions consistent so the Working indicator never hangs.
+
+**Changing context management** → `src/context/*`, `src/agents/agent.ts` / `src/subagents/runner.ts` call
+sites, `src/session/events.ts` (`context_*` events + replay), `src/server/routes/context.ts`, the Settings
+Context tab, and `ContextRunsDialog.tsx`. Never touch the system prompt or the latest user input; keep
+`removeStart`/`removedCount` consistent between live compaction and `eventsToConversation()`. Verify both
+methods with a real or mock provider, including a long tool loop and a sub-agent run. Run `npm test`.
+
+**Changing skills** → update `src/skills/index.ts`, the `create_skill` / `list_skills` tools, `src/server/routes/skills.ts`,
+`webui/src/pages/Skills.tsx`, and keep `skills.json` rows `{name, description, path}` with an absolute SKILL.md path.
+Run the skill tool tests and verify delete/repair/import from the Skills page.
+
+**Changing custom agents** → `src/customagents/*`, `src/server/routes/customAgents.ts`, `webui/src/pages/CustomAgents.tsx`,
+the Home agent picker, and the `sessions.custom_agent` migration in `src/db/index.ts`. A custom agent is a main
+agent: keep the normal `AgentSession` path (SSE, queue, 2 s flush, refresh replay) and verify a restricted tool
+list is respected in a real chat. Run `npm test` and `npm run build`.
+
+**Changing the chat header menu** → `ChatActionsMenu.tsx` and the action handlers in `Chat.tsx`;
+keep "New chat" navigating to `/`, keep SearchDialog scope defaulting to the current chat, and verify
+the menu in the browser. Export/import formats live in `manager.exportSession` / `importSession` and
+`lib/exportChat.ts`; clear ranges live in `manager.clear`.
+
+**Changing design presentation** → `DesignPreview.tsx` (`DesignFrame` fixed viewport scaling),
+`DesignCanvas.tsx` (pan/zoom/layout toolbar), `Messages.tsx` design cards, `Chat.tsx` `openDesign`,
+`ChatSidePanel.tsx` Design tab, and `src/server/routes/designs.ts` (`?embed=1`). Designs never render
+inline in the transcript; the final-output card opens the canvas. Verify desktop/tablet/mobile/custom
+layouts and zoom/pan in the browser.
+
+**Changing the terminal** → `src/terminal/index.ts` (spawn, PTY, resize, reaper), `src/server/terminal.ts`
+(WS protocol), the `/api/terminal` route in `src/server/index.ts`, and `TerminalPanel.tsx`. Keep the
+shell persistent across panel close/tab switches, keep PTY resize external (`stty -F`), and verify
+colors, `cd` persistence, reattach scrollback, restart and interactive programs on POSIX.
+
+**Changing sub-agents** → `src/subagents/*`, the three tools, `src/server/routes/subagents.ts`,
+`webui/src/pages/SubAgents.tsx`, the Sub-agents tab in `ChatSidePanel.tsx`, `Messages.tsx` (`subagent_run`
+Open row), and `lib/subAgentBus.ts`. Keep forbidden tools blocked, keep only the final text as the tool
+result, and keep background output at `.mistgram/sub-agent/output/<name>/<run-id>.md`.
+
+**Shipping** → `npm run typecheck && npm test && (cd webui && npm run build)`, then
+`./stop.sh && ./start.sh` and walk the manual checklist in §10.

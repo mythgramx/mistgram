@@ -1,0 +1,41 @@
+{
+  "name": "mistgram",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mistgram - autonomous general purpose AI agent with native tool calling",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "@ast-grep/napi": "^0.51.3",
+    "busboy": "^1.6.0",
+    "express": "^5.3.0",
+    "fast-glob": "^3.3.3",
+    "jimp": "^2.3.0",
+    "jsqr": "^1.4.0",
+    "tesseract.js": "^7.0.0",
+    "undici": "^8.14.1",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/busboy": "^1.5.5",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "@types/qrcode": "^1.5.6",
+    "@types/ws": "^8.18.2",
+    "oxlint": "^1.96.0",
+    "qrcode": "^1.5.4",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server/index.ts",
+    "start": "tsx src/server/index.ts",
+    "build": "tsc --noEmit && (cd webui && npm run build)",
+    "typecheck": "tsc --noEmit && (cd webui && npx tsc --noEmit)",
+    "test": "tsx --test \"src/tools/**/*.test.ts\" \"src/terminal/**/*.test.ts\" \"src/customagents/**/*.test.ts\" \"src/context/**/*.test.ts\"",
+    "lint": "oxlint src webui/src"
+  }
+}

@@ -1,0 +1,45 @@
+import { EventEmitter } from "node:events";
+
+export interface SessionSummary {
+  id: string;
+  title: string;
+  workspace: string;
+  status: string;
+  providerId: string | null;
+  modelId: string | null;
+  customAgent: string | null;
+  createdAt: number;
+  updatedAt: number;
+  totalTokens: number;
+  contextWindow: number | null;
+  archived: boolean;
+}
+
+export interface GlobalEvent {
+  type:
+    | "sessions"
+    | "session_status"
+    | "title"
+    | "session_created"
+    | "session_deleted"
+    | "assets"
+    | "subagent_run"
+    | "context_run";
+  sessionId?: string;
+  status?: string;
+  title?: string;
+  sessions?: SessionSummary[];
+  asset?: "artifacts" | "slides" | "designs";
+  id?: string;
+  runId?: string;
+  subAgent?: string;
+  method?: string;
+}
+
+/** Process-wide bus feeding the global WebSocket so the sidebar stays live. */
+export const globalBus = new EventEmitter();
+globalBus.setMaxListeners(1000);
+
+export function publish(event: GlobalEvent) {
+  globalBus.emit("event", event);
+}

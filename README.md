@@ -1,0 +1,298 @@
+# Mistgram
+
+An autonomous, general-purpose AI agent that runs on your own computer. Mistgram writes files, reads
+files, edits code, greps trees, applies patches, runs shell commands, reads images, scans QR codes,
+extracts text from images — through **native model tool calling**, with a
+real-time streaming web UI that survives browser refreshes.
+
+It is not a chatbot wrapper: sessions are background tasks owned by the backend, they keep running
+when the tab closes, and the UI attaches to a live event stream with gap-free replay.
+
+---
+
+## Highlights
+
+- **Native tool calling only.** All 15 tools are declared as real function definitions (`tools: [...]`)
+  and executed from the model's `tool_calls`. No XML/Markdown/JSON-in-text protocol, ever.
+- **Zod schemas** for every tool, converted to JSON Schema function definitions at request time.
+- **Skills.** Save reusable procedures under `.mistgram/skills`, manage them from the Skills page, and let the
+  agent discover them with `list_skills` and read each `SKILL.md`.
+- **OpenAI-compatible providers.** 37 built-in providers, custom providers, and local Ollama /
+  LM Studio. Models are discovered from `/v1/models` and cached with context window, pricing and
+  vision metadata; anything missing can be entered manually (`128k`, `1m`, `200000`).
+- **Live streaming.** Provider deltas go straight to the browser over SSE (`requestAnimationFrame`
+  batching), plus a WebSocket for sidebar/session state. Reasoning, text, tool calls, tool output and
+  status all stream.
+- **Refresh-proof.** Every event has a per-session monotonic `seq`. A refresh loads a snapshot and
+  resumes at `lastSeq`; nothing is lost, nothing is duplicated.
+- **Multi-session.** Any number of sessions run concurrently. Abort stops only that session.
+- **SQLite ingest.** `node:sqlite` (no native build, never `better-sqlite3`), WAL, a worker-thread
+  writer, coalesced delta chunks and a 2-second flush from a RAM buffer.
+- **ReAct loop, no iteration limit.** Thought → Action → Observation → repeat, until the task is done
+  or the agent genuinely needs you.
+- **Local execution.** No sandbox: file and shell tools operate on your machine with absolute paths.
+- **Integrated terminal.** A real PTY terminal in the chat side panel (xterm.js) with ANSI/truecolor,
+  full-screen programs, a persistent shell per chat, resize, copy/paste and restart. Commands run
+  directly on your computer.
+
+---
+
+## Requirements
+
+- **Node.js ≥ 22.5** (uses the built-in `node:sqlite`). Node 24+ recommended.
+- macOS, Linux or Windows (Git Bash/WSL for the `.sh` scripts; `npm` scripts work natively).
+- An OpenAI-compatible endpoint, or a local runtime such as Ollama or LM Studio.
+
+---
+
+## Quick start
+
+```bash
+./start.sh          # installs deps if needed, starts backend :1000 and web UI :2000
+./stop.sh           # stops both (by pidfile and by port)
+```
+
+Open <http://localhost:2000>, click **Settings → Models**, add your provider API key, pick a model,
+and send a prompt.
+
+Manual start:
+
+```bash
+npm install
+(cd webui && npm install)
+
+npm run dev                     # backend on :1000 (tsx watch)
+cd webui && npm run dev         # web UI on :2000 (Vite, proxies /api → :1000)
+```
+
+Production-style run (backend serves the built UI too):
+
+```bash
+npm run build                   # typecheck + vite build
+npm start                       # http://localhost:1000
+```
+
+Ports can be overridden with `BACKEND_PORT` / `WEB_PORT` (and `PORT` for the backend).
+
+---
+
+## Using it
+
+### Providers and models
+
+Settings → Models is the single panel:
+
+1. Expand a provider, paste an API key, press **Save**, then **Fetch models**.
+2. Click a model to make it the active default.
+3. Missing context window / vision? Click the arrow on a model row and enter it by hand — `k` for
+   thousands, `m` for millions.
+4. **Add provider** registers any OpenAI-compatible endpoint: name, base URL, optional key. Models are
+   fetched automatically from `/models` right after creation.
+5. Local runtimes: the built-in **Local Models (Ollama / LM Studio)** entry points at
+   `http://localhost:11434/v1`; LM Studio usually runs on `http://localhost:1234/v1` — add it as a
+   custom provider with no key.
+6. **Reasoning effort**: `default` (selected by default), `low`, `medium`, `high`, `max`, or a custom
+   value. It is sent as `reasoning_effort` only when the model supports it.
+
+Search in the settings header filters providers *and* models at once.
+
+### Workspaces
+
+The prompt box shows the agent workspace (absolute path). Click it to browse folders, create a folder,
+or set the default workspace. The default is the directory you launched Mistgram from. All tool calls
+use absolute paths inside that workspace.
+
+### Attachments
+
+Paperclip = files, folder icon = a whole directory. Uploads land in `.mistgram/uploads/<session>/` and
+are announced to the model as an explicit list of absolute paths to read first.
+
+### Terminal
+
+Open the right side panel and choose **Terminal**, or click the terminal icon on the right rail. It is
+a real PTY-backed shell in the chat's workspace with ANSI/256/truecolor, full-screen programs,
+copy/paste (`Ctrl/Cmd+Shift+C/V`), clear, restart and reconnect. The shell survives closing the panel
+or switching tabs, and its output is replayed when you return. Idle sessions are reaped after 30
+minutes.
+
+### Sessions
+
+- A new chat creates a 30-character session id (`[a-z0-9]`, `crypto.randomBytes`, no modulo bias) and
+  navigates to `/chat/session=<id>`. That URL is shareable and restores the session directly.
+- Sessions keep running when you navigate away, open another chat, or refresh the page.
+- **Stop** aborts only the current session's in-flight LLM request and running tools.
+- The sidebar shows live status dots, titles and relative timestamps, pushed over WebSocket.
+
+---
+
+## Architecture
+
+```
+src/
+  agents/            ReAct loop (agent.ts) + prompt/system-prompt.md
+  db/                node:sqlite connection, schema, typed statements (repo.ts)
+  datadir/           .mistgram creation, uploads, path helpers
+  providers/         one file per built-in provider + registry, service, streaming client, metadata
+  server/            Express app, SSE, static hosting, routes/{sessions,providers,settings,fs,uploads,models}
+  session/           event log, in-process bus, session runtime, manager
+  skills/            skill store: skills.json registry, create/update/delete/import, repair
+  tools/             one folder per tool: tool.ts + tool.test.ts, index.ts
+  worker/            worker_threads SQLite writer
+webui/               React 19 + Vite frontend (pages/, components/, lib/)
+```
+
+### Streaming pipeline
+
+```
+provider SSE ──► provider client ──► session event bus ──► SSE subscribers (16–50 ms batches) ──► browser
+                                            │
+                                            └──► RAM buffer ──(every 2 s, single txn)──► SQLite
+```
+
+- Deltas are held in RAM (a browser refresh cannot touch them) and flushed every 2 s, on
+  finish/abort/error, and on graceful shutdown.
+- Consecutive text/reasoning deltas are coalesced into one row per stream per flush, so row count
+  tracks chunks, not tokens. The writer runs in a `worker_threads` worker with prepared statements,
+  WAL, `synchronous=NORMAL`, `temp_store=MEMORY`, large `cache_size`/`mmap_size` and `busy_timeout`.
+- The `events` table is `WITHOUT ROWID` and keyed `(session_id, seq)`.
+- On boot, sessions left `running` by a crash are marked `interrupted`.
+
+### Replay
+
+`GET /api/sessions/:id` returns the materialized messages plus `lastSeq` (persisted rows + RAM tail).
+`GET /api/sessions/:id/events?after=<seq>` (SSE, also honours `Last-Event-ID`) continues from there.
+Clients dedupe by `seq`; if an exact tail cannot be reconstructed the server sends `event: reset` and
+the client re-reads the snapshot. Result: refresh → instant history → live continuation, no gaps.
+
+---
+
+## HTTP API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/health` | version, sqlite version, datadir |
+| GET | `/api/sessions` | list sessions |
+| POST | `/api/sessions` | create `{ workspace?, providerId?, modelId?, title? }` |
+| GET | `/api/sessions/:id` | snapshot: `{ session, messages, lastSeq, persistedSeq }` |
+| GET | `/api/sessions/:id/events?after=` | SSE event stream (`Last-Event-ID` supported) |
+| POST | `/api/sessions/:id/messages` | `{ text, attachments? }` — queue a user turn |
+| POST | `/api/sessions/:id/abort` | abort this session only |
+| PATCH | `/api/sessions/:id` | rename / change workspace |
+| DELETE | `/api/sessions/:id` | delete session and its events |
+| GET | `/api/skills` | list skills + storage status |
+| POST | `/api/skills` | create a skill from text or an absolute source directory |
+| PATCH/DELETE | `/api/skills/:name` | edit/rename or delete a skill |
+| GET | `/api/skills/:name` | skill metadata + SKILL.md content |
+| POST | `/api/skills/import` | import a skills.json registry |
+| POST | `/api/skills/repair` | recreate missing folder/registry and rescan |
+| GET/POST | `/api/providers` | list / create providers |
+| PATCH/DELETE | `/api/providers/:id` | update key or base URL / delete |
+| GET | `/api/providers/:id/models` | cached models |
+| POST | `/api/providers/:id/models/refresh` | fetch from the provider |
+| POST | `/api/providers/:id/models/override` | manual context window / vision |
+| GET/PUT | `/api/settings` | defaults: provider, model, workspace, reasoning effort |
+| GET | `/api/fs/list?path=` | directory listing (folders only) |
+| POST | `/api/fs/mkdir` | create folder |
+| POST | `/api/fs/default` | set default workspace |
+| POST | `/api/uploads?session=` | multipart upload |
+| GET | `/api/models/search?q=` | search the model catalog |
+| WS | `/api/ws` | global session status/title stream |
+| WS | `/api/terminal?id=&cwd=&cols=&rows=` | persistent PTY shell (input, resize, restart, output replay) |
+
+---
+
+## Tools
+
+All tools require absolute paths and run locally on your machine.
+
+| Tool | What it does |
+| --- | --- |
+| `file_write` | Create or overwrite a file (creates parent dirs) |
+| `file_read` | Read a text file with line ranges |
+| `file_list` | List a directory |
+| `read_directory` | Recursive tree view with depth/size limits |
+| `grep` | Regex search across files (ripgrep-like options) |
+| `astgrep` | Structural code search via `@ast-grep/napi` |
+| `glob` | Pattern-based file discovery |
+| `str_replace` | Exact string replacement with occurrence control |
+| `apply_patch` | Apply a multi-file patch atomically |
+| `read_image` | Load an image for the model (vision) |
+| `scan_qr_code` | Decode QR codes from an image |
+| `fetch_text_from_image` | OCR an image with `tesseract.js` |
+| `create_skill` | Save a completed skill directory into `.mistgram/skills` and register it |
+| `list_skills` | List saved skills with descriptions and absolute SKILL.md paths |
+| `shall_tool` | Run a shell command with live stdout/stderr streaming |
+
+Every tool has a test file that exercises the real filesystem — no mocks:
+
+```bash
+npm test        # node:test via tsx
+```
+
+---
+
+## Skills
+
+Skills are reusable procedures stored under `.mistgram/skills/<name>/`. Each skill has a `SKILL.md`
+plus any reference files it needs. The name and description live only in the registry at
+`.mistgram/skills/skills.json`; they are not injected into `SKILL.md`. The registry records each skill's
+name, description and absolute `SKILL.md` path.
+
+- Open **Skills** in the sidebar to create, edit, rename, delete, import or repair skills.
+- Import an existing `skills.json` file (or paste its JSON) to bring skills in from another machine.
+- If the folder or registry is deleted, Mistgram recreates it automatically; **Repair / rescan** also
+  reconciles manually added skill folders with the registry.
+- The agent discovers skills with `list_skills`, reads the returned `SKILL.md` with `file_read`, and saves
+  new reusable skills with `create_skill`.
+
+---
+
+## Data directory
+
+Created automatically next to where you launch the app:
+
+```
+.mistgram/
+  db/mistgram.sqlite      sessions, events, providers, models, settings (WAL)
+  uploads/<session>/      files and folders attached in the UI
+  skills/skills.json      skill registry (name, description, absolute SKILL.md path)
+  skills/<name>/          saved skill files, including SKILL.md
+```
+
+Existing installs are migrated automatically on first start: `.mythgram/` is renamed to `.mistgram/`
+and `mythgram.sqlite` becomes `mistgram.sqlite`. Legacy `MYTHGRAM_ROOT` and `MYTHGRAM_LOG_LEVEL`
+environment variables are still accepted. Browser drafts, sidebar widths and terminal ids stored under
+`mythgram.*` are moved to `mistgram.*` on first load.
+
+---
+
+## Scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | backend with watch mode on :1000 |
+| `npm start` | backend on :1000 |
+| `npm run build` | typecheck + production build of the web UI |
+| `npm run typecheck` | backend and frontend TypeScript checks |
+| `npm test` | tool test suite |
+| `npm run lint` | oxlint |
+| `./start.sh` / `./stop.sh` | run/stop both services |
+
+---
+
+## Troubleshooting
+
+- **"no key" on a provider** — save an API key first; `/models` is unauthenticated on some providers
+  but chat is not.
+- **Fetch models fails** — check the base URL ends with `/v1` (or the provider's documented path) and
+  that the machine can reach it. Local runtimes must be running.
+- **Context meter shows `—`** — the provider did not report a context window; set it manually on the
+  model row.
+- **Port already in use** — `./stop.sh`, or run with `BACKEND_PORT=1001 WEB_PORT=2001 ./start.sh`.
+- **Windows** — use Git Bash or WSL for `start.sh`/`stop.sh`; `npm run dev` works in PowerShell.
+
+---
+
+## License
+
+MIT

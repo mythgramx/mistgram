@@ -1,0 +1,43 @@
+import { ALL_TOOLS } from "../tools/index.ts";
+
+/** Tools a sub-agent must never receive: it cannot create/call other agents or present assets. */
+export const SUB_AGENT_BLOCKED_TOOLS = new Set([
+  "create_sub_agent",
+  "call_sub_agents",
+  "call_sub_agent",
+  "list_sub_agents",
+  "show_artifact_to_user",
+  "present_design",
+  "present_slides",
+]);
+
+export interface AssignableTool {
+  name: string;
+  description: string;
+}
+
+/** Every tool the UI may assign to a sub-agent. */
+export function assignableTools(): AssignableTool[] {
+  return ALL_TOOLS.filter((tool) => !SUB_AGENT_BLOCKED_TOOLS.has(tool.name)).map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+  }));
+}
+
+export function assignableToolNames(): string[] {
+  return assignableTools().map((tool) => tool.name);
+}
+
+export function defaultSubAgentTools(): string[] {
+  return assignableToolNames();
+}
+
+/**
+ * Intersect the stored selection with the assignable tools and drop `read_image` when the active
+ * model cannot accept image input.
+ */
+export function allowedToolNames(selected: string[], vision?: boolean | null): string[] {
+  const assignable = new Set(assignableToolNames());
+  const chosen = [...new Set(selected.filter((name) => assignable.has(name)))];
+  return vision === false ? chosen.filter((name) => name !== "read_image") : chosen;
+}

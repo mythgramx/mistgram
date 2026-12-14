@@ -1,0 +1,149 @@
+import { z } from "zod";
+import type { ToolContext, ToolDef, ToolResult } from "./types.ts";
+import type { ToolSpec } from "../providers/types.ts";
+import { fileWrite } from "./file_write/tool.ts";
+import { fileRead } from "./file_read/tool.ts";
+import { fileList } from "./file_list/tool.ts";
+import { readDirectory } from "./read_directory/tool.ts";
+import { grep } from "./grep/tool.ts";
+import { astgrep } from "./astgrep/tool.ts";
+import { glob } from "./glob/tool.ts";
+import { strReplace } from "./str_replace/tool.ts";
+import { applyPatch } from "./apply_patch/tool.ts";
+import { readImage } from "./read_image/tool.ts";
+import { scanQrCode } from "./scan_qr_code/tool.ts";
+import { fetchTextFromImage } from "./fetch_text_from_image/tool.ts";
+import { createSkillTool } from "./create_skill/tool.ts";
+import { listSkillsTool } from "./list_skills/tool.ts";
+import { shallTool } from "./shall_tool/tool.ts";
+import { saveArtifactsTool } from "./save_artifacts/tool.ts";
+import { listArtifactsTool } from "./list_artifacts/tool.ts";
+import { showArtifactToUserTool } from "./show_artifact_to_user/tool.ts";
+import { organizeSlidesTool } from "./organize_slides/tool.ts";
+import { manageSlidesTool } from "./manage_slides/tool.ts";
+import { presentSlidesTool } from "./present_slides/tool.ts";
+import { presentDesignTool } from "./present_design/tool.ts";
+import { createSubAgentTool } from "./create_sub_agent/tool.ts";
+import { callSubAgentsTool } from "./call_sub_agents/tool.ts";
+import { listSubAgentsTool } from "./list_sub_agents/tool.ts";
+
+export const ALL_TOOLS: ToolDef[] = [
+  fileWrite,
+  fileRead,
+  fileList,
+  readDirectory,
+  grep,
+  astgrep,
+  glob,
+  strReplace,
+  applyPatch,
+  readImage,
+  scanQrCode,
+  fetchTextFromImage,
+  createSkillTool,
+  listSkillsTool,
+  shallTool,
+  saveArtifactsTool,
+  listArtifactsTool,
+  showArtifactToUserTool,
+  organizeSlidesTool,
+  manageSlidesTool,
+  presentSlidesTool,
+  presentDesignTool,
+  createSubAgentTool,
+  callSubAgentsTool,
+  listSubAgentsTool,
+] as ToolDef[];
+
+const byName = new Map(ALL_TOOLS.map((t) => [t.name, t]));
+
+export function getTool(name: string): ToolDef | undefined {
+  return byName.get(name);
+}
+
+/** JSON Schema straight from the Zod definition — native function calling only. */
+export function zodToJsonSchema(schema: z.ZodType): Record<string, unknown> {
+  const json = z.toJSONSchema(schema, { io: "input", target: "draft-7" }) as Record<string, unknown>;
+  delete json.$schema;
+  return json;
+}
+
+export function toolSpecs(model: { vision?: boolean | null }, allowed?: Iterable<string>): ToolSpec[] {
+  const allow = allowed ? new Set(allowed) : null;
+  return ALL_TOOLS.filter((t) => (t.name === "read_image" ? model.vision !== false : true))
+    .filter((t) => !allow || allow.has(t.name))
+    .map((t) => ({
+      type: "function" as const,
+      function: {
+        name: t.name,
+        description: t.description,
+        parameters: zodToJsonSchema(t.schema),
+      },
+    }));
+}
+
+export interface ToolExecution {
+  name: string;
+  callId: string;
+  args: Record<string, unknown>;
+  result: ToolResult;
+  durationMs: number;
+}
+
+export async function executeTool(name: string, callId: string, rawArgs: string, ctx: ToolContext): Promise<ToolExecution> {
+  const tool = byName.get(name);
+  const started = Date.now();
+  if (!tool) {
+    return {
+      name,
+      callId,
+      args: {},
+      result: { output: `Unknown tool: ${name}. Available tools: ${ALL_TOOLS.map((t) => t.name).join(", ")}`, isError: true },
+      durationMs: 0,
+    };
+  }
+  let args: unknown;
+  try {
+    args = rawArgs.trim() ? JSON.parse(rawArgs) : {};
+  } catch (err) {
+    return {
+      name,
+      callId,
+      args: {},
+      result: { output: `Invalid JSON arguments for ${name}: ${(err as Error).message}`, isError: true },
+      durationMs: Date.now() - started,
+    };
+  }
+  const parsed = tool.schema.safeParse(args);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
+    return {
+      name,
+      callId,
+      args: args as Record<string, unknown>,
+      result: { output: `Invalid arguments for ${name}: ${issues}`, isError: true },
+      durationMs: Date.now() - started,
+    };
+  }
+  try {
+    const result = await tool.execute(parsed.data, ctx);
+    return {
+      name,
+      callId,
+      args: parsed.data as Record<string, unknown>,
+      result: typeof result === "string" ? { output: result } : result,
+      durationMs: Date.now() - started,
+    };
+  } catch (err) {
+    return {
+      name,
+      callId,
+      args: parsed.data as Record<string, unknown>,
+      result: { output: `${name} failed: ${(err as Error).message}`, isError: true },
+      durationMs: Date.now() - started,
+    };
+  }
+}
+
+export { killSessionShells, killAllShells } from "./shall_tool/shell.ts";
+export type { ToolContext, ToolDef, ToolResult };

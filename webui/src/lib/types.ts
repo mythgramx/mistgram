@@ -1,0 +1,432 @@
+export type SessionStatus = "idle" | "running" | "waiting" | "error" | "interrupted" | "aborted";
+
+export interface Attachment {
+  id: string;
+  name: string;
+  path: string;
+  size: number;
+  mime?: string | null;
+  isDirectory?: boolean;
+}
+
+export interface QueuedPrompt {
+  id: string;
+  text: string;
+  attachments: Attachment[];
+  createdAt: number;
+}
+
+export interface ToolCallView {
+  id: string;
+  name: string;
+  args: string;
+  status: "running" | "done" | "error";
+  output?: string;
+  durationMs?: number;
+  subAgentRunId?: string;
+  subAgentName?: string;
+}
+
+export interface MessageView {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  reasoning?: string;
+  reasoningStartedAt?: number;
+  reasoningEndedAt?: number;
+  done: boolean;
+  aborted?: boolean;
+  createdAt: number;
+  endedAt?: number;
+  attachments?: Attachment[];
+  toolCalls?: ToolCallView[];
+  error?: string;
+  superseded?: boolean;
+}
+
+export interface ContextLast {
+  action: "compaction" | "sliding";
+  beforeTokens: number;
+  afterTokens: number;
+  window?: number;
+  at: number;
+  runId?: string;
+}
+
+export interface SessionMeta {
+  id: string;
+  title: string;
+  workspace: string;
+  status: SessionStatus;
+  providerId: string | null;
+  modelId: string | null;
+  customAgent: string | null;
+  contextWindow: number | null;
+  archived: boolean;
+  createdAt: number;
+  updatedAt: number;
+  lastSeq: number;
+  persistedSeq: number;
+  usage: { prompt: number; completion: number; total: number };
+  contextTokens?: number;
+  contextBeforeTokens?: number;
+  contextBusy?: boolean;
+  contextAction?: "compaction" | "sliding" | null;
+  contextLast?: ContextLast | null;
+  running: boolean;
+  queued: number;
+  queuedMessages: QueuedPrompt[];
+}
+
+export interface Snapshot {
+  session: SessionMeta;
+  messages: MessageView[];
+  lastSeq: number;
+  persistedSeq: number;
+}
+
+export interface SessionSummary {
+  id: string;
+  title: string;
+  workspace: string;
+  status: SessionStatus;
+  providerId: string | null;
+  modelId: string | null;
+  customAgent: string | null;
+  createdAt: number;
+  updatedAt: number;
+  totalTokens: number;
+  contextWindow: number | null;
+  archived: boolean;
+}
+
+export interface SearchResult {
+  sessionId: string;
+  title: string;
+  messageId: string | null;
+  role: "user" | "assistant" | "tool";
+  snippet: string;
+  ts: number;
+  seq: number;
+}
+
+export interface ExportPayload {
+  version: number;
+  exportedAt: number;
+  session: {
+    title: string;
+    workspace: string;
+    providerId: string | null;
+    modelId: string | null;
+    customAgent?: string | null;
+    contextWindow: number | null;
+    archived: boolean;
+    createdAt: number;
+    updatedAt: number;
+    usage: { prompt: number; completion: number; total: number };
+  };
+  events: { seq: number; type: string; data: unknown; ts: number }[];
+}
+
+export interface ProviderSummary {
+  id: string;
+  name: string;
+  baseUrl: string;
+  kind: string;
+  requiresKey: boolean;
+  isCustom: boolean;
+  enabled: boolean;
+  hasKey: boolean;
+  docsUrl?: string;
+  description?: string;
+  local?: boolean;
+  headers: Record<string, string> | null;
+  reasoningEnabled: boolean;
+  reasoningEffort: string | null;
+  modelCount: number;
+  modelsFetchedAt: number | null;
+}
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+  contextWindow: number | null;
+  maxOutput?: number | null;
+  inputPrice?: number | null;
+  outputPrice?: number | null;
+  vision: boolean | null;
+  reasoning?: boolean | null;
+  tools?: boolean | null;
+  source?: string;
+}
+
+export type ContextMethod = "off" | "sliding" | "compaction";
+
+export interface ContextSettings {
+  method: ContextMethod;
+  compactThreshold: number;
+  slidingThreshold: number;
+  slidingRemovePercent: number;
+  subagents: boolean;
+}
+
+export interface ContextRunSummary {
+  id: string;
+  sessionId: string | null;
+  parentKind: "chat" | "subagent" | string;
+  parentId: string | null;
+  method: string;
+  status: string;
+  providerId: string | null;
+  modelId: string | null;
+  contextWindow: number | null;
+  inputTokens: number;
+  summaryTokens: number;
+  messagesBefore: number;
+  messagesAfter: number;
+  error: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Settings {
+  default_provider: string | null;
+  default_model: string | null;
+  default_workspace: string | null;
+  reasoning_effort: string | null;
+  temperature: number | null;
+  pinned_sessions: string[];
+  context_method?: ContextMethod;
+  context_compact_threshold?: number;
+  context_sliding_threshold?: number;
+  context_sliding_remove_percent?: number;
+  context_subagents?: boolean;
+}
+
+export interface SettingsResponse {
+  settings: Settings;
+  context?: ContextSettings;
+  datadir: string;
+  defaultWorkspace: string;
+  platform: string;
+  providers: { id: string; name: string; baseUrl: string; docsUrl?: string; modelCount: number; hasKey: boolean; isCustom: boolean }[];
+}
+
+export interface DirEntry {
+  name: string;
+  path: string;
+}
+
+export interface DirListing {
+  path: string;
+  parent: string | null;
+  dirs: DirEntry[];
+  home: string;
+  root: string;
+  defaultWorkspace: string;
+}
+
+export interface Skill {
+  name: string;
+  description: string;
+  /** Absolute path to the skill's SKILL.md. */
+  path: string;
+  directory: string;
+  skillFile: string;
+  external: boolean;
+}
+
+export interface SkillsResponse {
+  skills: Skill[];
+  skillsDir: string;
+  skillsFile: string;
+  count: number;
+  directoryExists: boolean;
+  registryExists: boolean;
+  registryValid: boolean;
+  repaired: boolean;
+}
+
+export interface SkillDetail {
+  skill: Skill;
+  content: string;
+}
+
+export interface SkillsImportResult {
+  imported: number;
+  skipped: number;
+  errors: string[];
+  skills: Skill[];
+}
+
+export const ARTIFACT_TYPES = [
+  "markdown",
+  "code_file",
+  "text",
+  "html",
+  "csv",
+  "json",
+  "docs",
+  "design",
+  "slides",
+] as const;
+
+export type ArtifactType = (typeof ARTIFACT_TYPES)[number];
+
+export interface Artifact {
+  id: string;
+  title: string;
+  description: string;
+  type: ArtifactType;
+  file: string;
+  filename: string;
+  size: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ArtifactsResponse {
+  artifacts: Artifact[];
+  artifactsDir: string;
+  artifactsFile: string;
+  count: number;
+}
+
+export interface Slide {
+  id: string;
+  number: number;
+  title: string;
+  file: string;
+  filename: string;
+  size: number;
+  createdAt: number;
+}
+
+export interface SlideProject {
+  id: string;
+  name: string;
+  description: string;
+  createdAt: number;
+  updatedAt: number;
+  slides: Slide[];
+}
+
+export interface SlidesResponse {
+  projects: SlideProject[];
+  slidesDir: string;
+  slidesFile: string;
+  count: number;
+}
+
+export interface Design {
+  id: string;
+  name: string;
+  description: string;
+  file: string;
+  filename: string;
+  size: number;
+  sourcePath: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface DesignsResponse {
+  designs: Design[];
+  designsDir: string;
+  designsFile: string;
+  count: number;
+}
+
+export interface WorkspaceEntry {
+  name: string;
+  path: string;
+  type: "file" | "directory";
+  size: number;
+}
+
+export interface WorkspaceListing {
+  path: string;
+  root: string;
+  parent: string | null;
+  entries: WorkspaceEntry[];
+}
+
+export interface WorkspaceFile {
+  path: string;
+  name: string;
+  binary: boolean;
+  size: number;
+  truncated?: boolean;
+  content: string;
+}
+
+export type SlideDownloadFormat = "png" | "jpg" | "pptx";
+
+export interface SubAgent {
+  name: string;
+  description: string;
+  tools: string[];
+  systemPromptPath: string;
+  systemPromptFile: string;
+  directory: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SubAgentsResponse {
+  subAgents: SubAgent[];
+  dir: string;
+  registryFile: string;
+  count: number;
+}
+
+export interface SubAgentDetail {
+  subAgent: SubAgent;
+  systemPrompt: string;
+}
+
+export interface SubAgentToolInfo {
+  name: string;
+  description: string;
+}
+
+export interface SubAgentRunSummary {
+  id: string;
+  subAgent: string;
+  sessionId: string | null;
+  task: string;
+  status: string;
+  background: boolean;
+  outputPath: string | null;
+  error: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CustomAgent {
+  name: string;
+  description: string;
+  tools: string[];
+  systemPromptPath: string;
+  systemPromptFile: string;
+  directory: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CustomAgentsResponse {
+  customAgents: CustomAgent[];
+  dir: string;
+  registryFile: string;
+  count: number;
+}
+
+export interface CustomAgentDetail {
+  customAgent: CustomAgent;
+  systemPrompt: string;
+}
+
+export interface CustomAgentToolInfo {
+  name: string;
+  description: string;
+}
