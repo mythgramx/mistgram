@@ -48,6 +48,7 @@ export function createUserInputRequest(input: {
   kind: UserInputKind;
   items?: UserInputItem[];
   questions?: UserInputQuestion[];
+  plan?: string;
 }): { request: UserInputState; result: Promise<UserInputOutcome> } {
   const id = newId("input");
   const state: UserInputState = {
@@ -58,6 +59,7 @@ export function createUserInputRequest(input: {
     createdAt: Date.now(),
     ...(input.items ? { items: input.items } : {}),
     ...(input.questions ? { questions: input.questions } : {}),
+    ...(input.plan ? { plan: input.plan } : {}),
   };
   const result = new Promise<UserInputOutcome>((resolve) => {
     const timer = setTimeout(() => settle(id, { status: "timeout" }), timeoutMs());

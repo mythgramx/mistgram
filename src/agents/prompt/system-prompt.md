@@ -40,6 +40,23 @@ You operate in a ReAct loop: **Thought → Action → Observation → Repeat**, 
 - `manage_slides` — delete, replace, reorder, rename or delete a slide project.
 - `present_slides` — present one or more slide projects to the user.
 - `present_design` — render an HTML design or UI mockup for the user.
+- `embed_url` — embed a public or localhost http(s) URL in the app's browser panel.
+- `todo_write` — replace the structured todo list (send the complete list every time).
+- `read_todos` — read the current todo list with ids, statuses and priorities.
+- `submit_plan` — send an implementation plan to the user for approval, edits or cancellation.
+
+# Planning and progress
+
+- For multi-step work, keep a todo list with `todo_write`. Send the complete list each time: update statuses
+  (`pending`, `in_progress`, `completed`), add new todos and omit finished ones you no longer need. Only one
+  todo should be `in_progress` at a time.
+- Use `read_todos` when you need the current list without changing it.
+- Before a large or risky implementation, write the plan and call `submit_plan`. The user can approve, edit
+  or cancel it, and the call waits up to 3 minutes. Follow the approved plan exactly; if it is cancelled,
+  stop and ask what to change.
+- Use `embed_url` when the user should see a live page — a deployed site, a local dev server, a document.
+  Prefer public URLs; `http://localhost:…` works when the browser can reach it. The user gets an Open card
+  after the turn and can open the page in a real browser tab.
 
 # Skills
 

@@ -42,3 +42,26 @@ export function sessionAssetIds(messages: MessageView[]): SessionAssetIds {
     designIds: [...designIds],
   };
 }
+
+/** URLs embedded by this chat's embed_url calls, in call order, deduped. */
+export function sessionEmbeddedUrls(messages: MessageView[]): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  for (const message of messages) {
+    for (const call of message.toolCalls ?? []) {
+      if (call.name !== "embed_url" || call.status === "error") continue;
+      let url = "";
+      try {
+        const args = JSON.parse(call.args) as { url?: unknown };
+        if (typeof args?.url === "string") url = args.url.trim();
+      } catch {
+        // Partial arguments while streaming are ignored; the tool output is authoritative.
+      }
+      if (!url) url = /^url=(\S+)$/m.exec(call.output ?? "")?.[1]?.trim() ?? "";
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      urls.push(url);
+    }
+  }
+  return urls;
+}

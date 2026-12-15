@@ -61,7 +61,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context suite  (93 tests)
+npm test                        # tool + terminal + custom-agent + context suite  (117 tests)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
 npm run build                   # typecheck + vite build into webui/dist (backend serves it)
@@ -155,6 +155,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── compact/manager.ts ← context run registry, live event buffer, snapshot/SSE/abort
 │   │   ├── compact/run.ts     ← ContextRun (same RAM buffer + 2 s flush contract as sessions)
 │   │   └── context.test.ts    ← split/sliding/compaction/replay unit tests
+│   ├── todos/index.ts         ← per-session todo list store (.mistgram/todos/<sessionId>.json)
 │   ├── artifacts/index.ts     ← artifacts.json registry, save/list/show/update/delete, media rejection
 │   ├── slides/index.ts        ← slides.json registry, organize/manage slide projects, per-slide files
 │   ├── designs/index.ts       ← designs.json registry, save HTML designs, update/delete
@@ -169,7 +170,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── index.ts           ← ALL_TOOLS + toolSpecs() (Zod → JSON Schema)
 │   │   ├── types.ts           ← defineTool/ok/fail, ToolContext, ToolResult
 │   │   ├── shared.ts          ← text-extension allow-list + shared walk/read helpers
-│   │   └── <name>/{tool.ts,tool.test.ts}   ← 25 tools
+│   │   └── <name>/{tool.ts,tool.test.ts}   ← 32 tools
 │   ├── server/
 │   │   ├── index.ts           ← Express bootstrap, middleware, static UI, WS, graceful shutdown
 │   │   ├── terminal.ts        ← `/api/terminal` WebSocket bridge (input, resize, restart, output replay)
@@ -211,7 +212,8 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         │   ├── SearchDialog.tsx ← in-chat/all-chats search with message focus
         │   ├── Markdown.tsx   ← memoized markdown blocks (GFM, tables, task lists, highlight.js)
         │   ├── PromptBox.tsx  ← composer: textarea, add-file/folder menu, workspace + model pickers, provider-logo chip, send/stop/add-to-queue
-        │   ├── ChatSidePanel.tsx ← right rail + panel: Files, Terminal, Artifacts, Slides, Design, Sub-agents
+        │   ├── ChatSidePanel.tsx ← right rail + panel: Files, Browser, Attached files, Terminal, Artifacts, Slides, Design, Sub-agents
+        │   ├── BrowserPanel.tsx ← browser-style URL preview: address bar, history, reload, iframe, external tab
         │   ├── TerminalPanel.tsx ← xterm.js PTY terminal over `/api/terminal`, persistent per chat/workspace
         │   ├── ArtifactPreview.tsx ← type-aware artifact viewer; `thumbnail` cards, `full` panel/modal modes (markdown/docs/text/code/JSON/CSV/HTML/design/slides) with raw toggle
         │   ├── SlideViewer.tsx ← slide navigation + download dialog (PNG/JPG/PPTX zip)
@@ -299,6 +301,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 ├── designs/designs.json + designs/<design-id>/<file>.html
 ├── sub-agent/sub-agent.json   (registry: name, description, tools, systemPromptPath)
 ├── sub-agent/<name>/system-prompt.md
+├── todos/<sessionId>.json   (the session's current todo list)
 ├── sub-agent/output/<name>/<run-id>.md   (finished background runs)
 ├── custom-agent/custom-agent.json   (registry: name, description, tools, systemPromptPath)
 ├── custom-agent/<name>/system-prompt.md
@@ -402,7 +405,7 @@ while (true) {                 // no iteration cap — by design
 
 ### 6.6 Tools (`src/tools/`)
 
-25 tools; each folder holds `tool.ts` + `tool.test.ts`. Schemas are written in **Zod 4**, converted with `z.toJSONSchema(schema, {io:"input", target:"draft-7"})`.
+32 tools; each folder holds `tool.ts` + `tool.test.ts`. Schemas are written in **Zod 4**, converted with `z.toJSONSchema(schema, {io:"input", target:"draft-7"})`.
 
 | Tool | Read-only | Notes |
 | --- | --- | --- |
@@ -428,6 +431,10 @@ while (true) {                 // no iteration cap — by design
 | `manage_slides` | no | delete/replace/reorder slides, rename or delete a project |
 | `present_slides` | no | registers presented projects; chat shows an **Open** card, not an inline slide |
 | `present_design` | no | copies and presents an HTML design with responsive previews |
+| `embed_url` | no | embeds an http(s) URL (public or localhost) in the chat's Browser panel and shows an Open card |
+| `read_todos` | yes | returns the session's current todos (id, content, status, priority) |
+| `todo_write` | no | replaces the session's complete todo list; the transcript renders it as a todo card, not a tool row |
+| `submit_plan` | no | sends an implementation plan for approve/edit/cancel review; waits 3 minutes |
 | `create_sub_agent` | no | validates the name, writes `.mistgram/sub-agent/<name>/system-prompt.md` and registers it |
 | `list_sub_agents` | yes | names, descriptions and allowed tools so the main agent can pick a sub-agent |
 | `call_sub_agents` | no | runs one or many isolated sub-agents in parallel, foreground (final text as tool result) or background (output file) |
@@ -497,7 +504,8 @@ Models, metadata, settings UI and streaming all derive from the definition.
   the file so edits on disk win. Names follow `^[a-z0-9]+(?:[-_][a-z0-9]+)*$` (≤70 chars).
 * `tools` is the UI-selected allow-list; `src/subagents/tools.ts` intersects it with the global registry and
   always removes `create_sub_agent`, `call_sub_agents`, `list_sub_agents`, `show_artifact_to_user`,
-  `present_design`, `present_slides`. `read_image` is only exposed when the active model has vision.
+  `present_design`, `present_slides`, `embed_url`, `read_todos`, `todo_write`, `submit_plan`.
+`read_image` is only exposed when the active model has vision.
 * A run gets its own `AgentSession`-style event log (`sub_agent_runs` + `sub_agent_events` tables) so it uses
   the same RAM buffer, 2 s flush, SSE replay and snapshot path as a chat. Runs are independent; many can stream
   at once without blocking the main loop.
@@ -711,9 +719,10 @@ Models, metadata, settings UI and streaming all derive from the definition.
 ### Chat side panel (`ChatSidePanel.tsx`)
 
 * A 52px right rail mirrors the left app rail and stays visible when the panel is closed. Its buttons
-  open the panel on Files, Terminal, Artifacts, Slides or Design; the header button toggles it.
+  open the panel on Files, Browser, Attached files, Terminal, Artifacts, Slides or Design; the header button
+  toggles it.
 * Opening the panel from the header toggle or the rail chevron shows a narrow **Workspace** menu with
-  the five options vertically centered in the sidebar. Choosing one opens the full-width panel with
+  the seven options vertically centered in the sidebar. Choosing one opens the full-width panel with
   no tab bar and a back button that returns to the menu. Clicking a tab directly from the closed rail,
   or an asset card from chat, opens that tab's full panel immediately. The old horizontal tab strip is
   gone.
@@ -727,6 +736,11 @@ Models, metadata, settings UI and streaming all derive from the definition.
   stored key, so the original responsive defaults return. On mobile the right panel is
   `position: fixed` so its handle remains reachable even when the left sidebar is open.
 * **Files** browses the session workspace through `/api/workspace/*` with a text file viewer.
+* **Browser** (`BrowserPanel.tsx`) is a browser-style preview: address bar, back/forward history, reload,
+  copy, open-in-new-tab, chips for the URLs embedded by this chat, and an iframe that loads any http(s)
+  URL including `http://localhost:…`. The last URL is kept in `sessionStorage` per chat. Sites that block
+  framing stay blank, so the toolbar always offers opening the page in a real browser tab; an https app
+  warns when the page is http. `embed_url` cards open this tab.
 * **Terminal** is a real xterm.js terminal backed by a persistent PTY shell on the user's machine
   (`src/terminal/index.ts`, `/api/terminal`). On POSIX it runs the shell under `script`, so `isatty`
   is true, ANSI/256/truecolor output and full-screen programs work; resize is applied with
@@ -955,7 +969,7 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 ### Automated
 
 ```bash
-npm test            # 93 tests across src/tools/**, src/terminal/**, src/customagents/** and src/context/**
+npm test            # 117 tests across src/tools/**, src/terminal/**, src/customagents/** and src/context/**
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
 npm run build       # typecheck + UI build

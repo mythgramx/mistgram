@@ -29,6 +29,10 @@ import { listSubAgentsTool } from "./list_sub_agents/tool.ts";
 import { attachFilesTool } from "./attach_files/tool.ts";
 import { askForSomethingTool } from "./ask_for_something/tool.ts";
 import { askQuestionToUserTool } from "./ask_question_to_user/tool.ts";
+import { embedUrlTool } from "./embed_url/tool.ts";
+import { readTodosTool } from "./read_todos/tool.ts";
+import { todoWriteTool } from "./todo_write/tool.ts";
+import { submitPlanTool } from "./submit_plan/tool.ts";
 
 export const ALL_TOOLS: ToolDef[] = [
   fileWrite,
@@ -59,6 +63,10 @@ export const ALL_TOOLS: ToolDef[] = [
   attachFilesTool,
   askForSomethingTool,
   askQuestionToUserTool,
+  embedUrlTool,
+  readTodosTool,
+  todoWriteTool,
+  submitPlanTool,
 ] as ToolDef[];
 
 const byName = new Map(ALL_TOOLS.map((t) => [t.name, t]));

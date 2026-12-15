@@ -26,17 +26,23 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Circle,
+  CircleCheck,
+  CircleDot,
   Clock,
   Copy,
   Ellipsis,
   File,
   FilePen,
   FilePlus,
+  ExternalLink,
   FileSearch,
   Folder,
   FolderTree,
+  Globe,
   Image,
   List,
+  ListTodo,
   Orbit,
   Palette,
   Presentation,
@@ -278,6 +284,10 @@ function toolPresentation(call: ToolCallView): { target: ReactNode; metric: Reac
     case "show_artifact_to_user": {
       const id = stringArg(args, "artifact_id");
       return { target: id ? <ValueTarget value={id} mono max={24} /> : null, metric: null };
+    }
+    case "embed_url": {
+      const url = stringArg(args, "url");
+      return { target: url ? <ValueTarget value={urlHost(url)} mono max={28} /> : null, metric: null };
     }
     case "present_design": {
       const file = stringArg(args, "html_file_path");
@@ -543,10 +553,159 @@ function ArtifactCards({
   );
 }
 
+export interface TodoItem {
+  id: string;
+  content: string;
+  status: "pending" | "in_progress" | "completed";
+  priority: "low" | "medium" | "high";
+}
+
+/** Todos come from the tool arguments, so the card survives reloads without extra state. */
+function todoItems(call: ToolCallView): TodoItem[] {
+  const args = parseToolArgs(call.args);
+  const list = Array.isArray(args.todos) ? args.todos : [];
+  const todos: TodoItem[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== "object") continue;
+    const value = entry as Record<string, unknown>;
+    const id = typeof value.id === "string" ? value.id : "";
+    const content = typeof value.content === "string" ? value.content : "";
+    const status = value.status;
+    const priority = value.priority;
+    if (!id || !content) continue;
+    if (status !== "pending" && status !== "in_progress" && status !== "completed") continue;
+    if (priority !== "low" && priority !== "medium" && priority !== "high") continue;
+    todos.push({ id, content, status, priority });
+  }
+  return todos;
+}
+
+const TodoStatusIcon = memo(function TodoStatusIcon({ status }: { status: TodoItem["status"] }) {
+  if (status === "completed") return <CircleCheck size={15} className="todo-icon done" />;
+  if (status === "in_progress") return <CircleDot size={15} className="todo-icon active" />;
+  return <Circle size={15} className="todo-icon" />;
+});
+
+const TodosCard = memo(function TodosCard({ call }: { call: ToolCallView }) {
+  const todos = useMemo(() => todoItems(call), [call.args]);
+  const done = todos.filter((todo) => todo.status === "completed").length;
+  const pct = todos.length ? Math.round((done / todos.length) * 100) : 0;
+
+  if (call.status === "error") {
+    return (
+      <div className="todos-card error">
+        <div className="todos-head">
+          <span className="todos-icon" aria-hidden="true"><ListTodo size={15} /></span>
+          <span className="todos-title">Todos</span>
+          <span className="todos-failed">failed</span>
+        </div>
+        <pre className="todos-error">{call.output || "The todo list could not be updated."}</pre>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`todos-card${call.status === "running" ? " active" : ""}`}>
+      <div className="todos-head">
+        <span className="todos-icon" aria-hidden="true"><ListTodo size={15} /></span>
+        <span className="todos-title">Todos</span>
+        <span className="todos-progress">{done}/{todos.length}</span>
+        <span className="todos-bar" aria-hidden="true">
+          <span className="todos-bar-fill" style={{ width: `${pct}%` }} />
+        </span>
+        {call.status === "running" && <span className="todos-live">updating…</span>}
+      </div>
+      {todos.length ? (
+        <ul className="todos-list">
+          {todos.map((todo) => (
+            <li className={`todo-row ${todo.status}`} key={todo.id}>
+              <span className="todo-mark" aria-hidden="true"><TodoStatusIcon status={todo.status} /></span>
+              <span className="todo-text">{todo.content}</span>
+              <span className={`todo-priority ${todo.priority}`}>{todo.priority}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="todos-empty">The todo list is empty.</div>
+      )}
+    </div>
+  );
+});
+
 interface SubAgentCall {
   runId: string;
   agent: string;
   status: string;
+}
+
+function embeddedUrls(messages: MessageView[]): string[] {
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  for (const message of messages) {
+    for (const call of message.toolCalls ?? []) {
+      if (call.name !== "embed_url" || call.status === "error") continue;
+      let url = stringArg(parseToolArgs(call.args), "url").trim();
+      if (!url) url = /^url=(\S+)$/m.exec(call.output ?? "")?.[1]?.trim() ?? "";
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      urls.push(url);
+    }
+  }
+  return urls;
+}
+
+function urlHost(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+const EmbedUrlCard = memo(function EmbedUrlCard({
+  url,
+  onOpen,
+}: {
+  url: string;
+  onOpen: (url: string) => void;
+}) {
+  return (
+    <div className="slide-card embed-card">
+      <span className="slide-card-icon" aria-hidden="true">
+        <Globe size={18} />
+      </span>
+      <span className="slide-card-copy">
+        <span className="slide-card-title">{urlHost(url)}</span>
+        <span className="slide-card-meta embed-url" title={url}>{url}</span>
+      </span>
+      <span className="embed-card-actions">
+        <a
+          className="embed-card-external"
+          href={url}
+          target="_blank"
+          rel="noreferrer noopener"
+          title="Open in a new browser tab"
+          aria-label="Open in a new browser tab"
+        >
+          <ExternalLink size={14} />
+        </a>
+        <button type="button" className="slide-card-open" onClick={() => onOpen(url)}>
+          Open <ChevronRight size={14} />
+        </button>
+      </span>
+    </div>
+  );
+});
+
+function EmbedUrlCards({ urls, onOpen }: { urls: string[]; onOpen: (url: string) => void }) {
+  if (!urls.length) return null;
+  return (
+    <div className="slide-cards" aria-label="Embedded pages">
+      {urls.map((url) => (
+        <EmbedUrlCard key={url} url={url} onOpen={onOpen} />
+      ))}
+    </div>
+  );
 }
 
 const SubAgentCard = memo(function SubAgentCard({
@@ -1266,6 +1425,7 @@ interface TurnItem {
   key: string;
   blocks?: TimelineBlock[];
   message?: MessageView;
+  todos?: ToolCallView;
 }
 
 /** Project IDs from completed present_slides calls in this turn, deduped in presentation order. */
@@ -1344,6 +1504,12 @@ function buildTurnItems(messages: MessageView[]): TurnItem[] {
   for (const message of messages) {
     if (message.reasoning) pending.push({ kind: "thought", key: `thought-${message.id}`, message });
     for (const call of message.toolCalls ?? []) {
+      if (call.name === "todo_write") {
+        // The todo card replaces the tool row and must stay visible outside a collapsed timeline.
+        flush();
+        items.push({ key: `todos-${call.id}`, todos: call });
+        continue;
+      }
       pending.push({ kind: "tool", key: `tool-${call.id}`, call, message });
     }
     if (message.text.trim() || message.error) {
@@ -1368,6 +1534,7 @@ function AssistantTurn({
   onOpenArtifacts,
   onOpenAttached,
   onOpenSubAgents,
+  onOpenUrl,
 }: {
   messages: MessageView[];
   user?: MessageView;
@@ -1381,6 +1548,7 @@ function AssistantTurn({
   onOpenArtifacts: (artifactId: string) => void;
   onOpenAttached: (fileId: string) => void;
   onOpenSubAgents: (runId: string) => void;
+  onOpenUrl: (url: string) => void;
 }) {
   const [metaOpen, setMetaOpen] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(false);
@@ -1408,6 +1576,7 @@ function AssistantTurn({
   const artifactIds = presentedArtifactIds(visible);
   const attachedFiles = attachedFilesForTurn(visible);
   const subAgentRuns = subAgentCalls(visible);
+  const urls = embeddedUrls(visible);
   const lastItem = items[items.length - 1];
   const activeGroup = active && lastItem?.blocks ? lastItem.key : null;
 
@@ -1419,7 +1588,10 @@ function AssistantTurn({
       break;
     }
   }
-  const stepItems = finalItem ? items.filter((item) => item.key !== finalItem.key) : items;
+  const stepItems = finalItem
+    ? items.filter((item) => item.key !== finalItem.key && !item.todos)
+    : items.filter((item) => !item.todos);
+  const todoItemsToRender = items.filter((item) => item.todos);
   const collapsed = !active && !stopped && Boolean(finalItem) && stepItems.length > 0;
 
   useEffect(() => {
@@ -1427,7 +1599,9 @@ function AssistantTurn({
   }, [active]);
 
   const renderItem = (item: TurnItem) =>
-    item.blocks ? (
+    item.todos ? (
+      <TodosCard key={item.key} call={item.todos} />
+    ) : item.blocks ? (
       <Timeline key={item.key} blocks={item.blocks} active={item.key === activeGroup} sessionId={sessionId} />
     ) : item.message ? (
       <AssistantText
@@ -1467,9 +1641,14 @@ function AssistantTurn({
 
       {visible.length > 0 && (
         <div className="assistant-turn-body">
-          {collapsed
-            ? finalItem && renderItem(finalItem)
-            : items.map(renderItem)}
+          {collapsed ? (
+            <>
+              {todoItemsToRender.map(renderItem)}
+              {finalItem && renderItem(finalItem)}
+            </>
+          ) : (
+            items.map(renderItem)
+          )}
         </div>
       )}
 
@@ -1477,6 +1656,7 @@ function AssistantTurn({
       <DesignCards designIds={designIds} onOpen={onOpenDesigns} />
       <ArtifactCards artifactIds={artifactIds} onOpen={onOpenArtifacts} />
       <AttachedFileCards files={attachedFiles} sessionId={sessionId} onOpen={onOpenAttached} />
+      <EmbedUrlCards urls={urls} onOpen={onOpenUrl} />
       <SubAgentCards runs={subAgentRuns} onOpen={onOpenSubAgents} />
 
       {active && <Working />}
@@ -1517,6 +1697,7 @@ interface ListProps {
   onOpenArtifacts: (artifactId: string) => void;
   onOpenAttached: (fileId: string) => void;
   onOpenSubAgent?: (runId: string) => void;
+  onOpenUrl?: (url: string) => void;
 }
 
 export function MessageList({
@@ -1532,7 +1713,9 @@ export function MessageList({
   onOpenArtifacts,
   onOpenAttached,
   onOpenSubAgent,
+  onOpenUrl,
 }: ListProps) {
+  const openUrl = onOpenUrl ?? ((url: string) => window.open(url, "_blank", "noopener,noreferrer"));
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const lastFocus = useRef<string | null>(null);
@@ -1641,6 +1824,7 @@ export function MessageList({
                     onOpenArtifacts={onOpenArtifacts}
                     onOpenAttached={onOpenAttached}
                     onOpenSubAgents={onOpenSubAgent ?? (() => {})}
+                    onOpenUrl={openUrl}
                   />
                 )}
               </div>
@@ -1657,6 +1841,7 @@ export function MessageList({
               onOpenArtifacts={onOpenArtifacts}
               onOpenAttached={onOpenAttached}
               onOpenSubAgents={onOpenSubAgent ?? (() => {})}
+              onOpenUrl={openUrl}
             />
           )}
           {messages.length === 0 && !busy && (

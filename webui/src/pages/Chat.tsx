@@ -8,7 +8,7 @@ import { chatDraftKey, clearDraft, usePersistentDraft } from "../lib/drafts.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { NEW_ISSUE_URL } from "../lib/links.ts";
 import { downloadChatJson, downloadHtml, downloadMarkdown, printConversation } from "../lib/exportChat.ts";
-import { sessionAssetIds } from "../lib/sessionAssets.ts";
+import { sessionAssetIds, sessionEmbeddedUrls } from "../lib/sessionAssets.ts";
 import { onOpenSubAgentRequest } from "../lib/subAgentBus.ts";
 import type { Attachment, ContextRunSummary, SettingsResponse, SubAgentRunSummary } from "../lib/types.ts";
 import { ChatActionsMenu } from "../components/ChatActionsMenu.tsx";
@@ -54,6 +54,7 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
   const [panelAttachedFocus, setPanelAttachedFocus] = useState<{ id: string; nonce: number } | null>(null);
   const [panelDirectOpen, setPanelDirectOpen] = useState(0);
   const [panelSubAgentFocus, setPanelSubAgentFocus] = useState<{ id: string; nonce: number } | null>(null);
+  const [panelBrowserFocus, setPanelBrowserFocus] = useState<{ url: string; nonce: number } | null>(null);
   const [subAgentRuns, setSubAgentRuns] = useState<SubAgentRunSummary[]>([]);
   const [contextRuns, setContextRuns] = useState<ContextRunSummary[]>([]);
   const [contextOpen, setContextOpen] = useState(false);
@@ -147,6 +148,7 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
   const busy = stream?.status === "running";
   const messages = stream?.messages ?? [];
   const sessionAssets = useMemo(() => sessionAssetIds(messages), [messages]);
+  const chatUrls = useMemo(() => sessionEmbeddedUrls(messages), [messages]);
   const streamingId = busy ? [...messages].reverse().find((m) => m.role === "assistant" && !m.done)?.id ?? null : null;
   const toolCallCount = messages.reduce((count, message) => count + (message.toolCalls?.length ?? 0), 0);
   const archived = Boolean(stream?.archived);
@@ -229,6 +231,16 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
     }
     setPanelArtifactFocus((previous) => ({ id: artifactId, nonce: (previous?.nonce ?? 0) + 1 }));
     setPanelTab("artifacts");
+    setPanelOpen(true);
+  };
+
+  const openUrl = (url: string) => {
+    if (embedded) {
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    setPanelBrowserFocus((previous) => ({ url, nonce: (previous?.nonce ?? 0) + 1 }));
+    setPanelTab("browser");
     setPanelOpen(true);
   };
 
@@ -550,6 +562,7 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
         onOpenArtifacts={openArtifact}
         onOpenAttached={openAttached}
         onOpenSubAgent={openSubAgent}
+        onOpenUrl={openUrl}
       />
 
       {stream?.error && <div className="error-box" style={{ margin: "0 24px 12px" }}>{stream.error}</div>}
@@ -601,6 +614,9 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
             subAgentFocus={panelSubAgentFocus}
             subAgentRuns={subAgentRuns}
             sessionAssets={sessionAssets}
+            browserFocus={panelBrowserFocus}
+            onBrowserFocusHandled={() => setPanelBrowserFocus(null)}
+            chatUrls={chatUrls}
           />
         )}
       </div>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Ban, Check, Loader2, SkipForward, X } from "lucide-react";
+import { Ban, Check, Eye, Loader2, Pencil, SkipForward, X } from "lucide-react";
 import { api } from "../lib/api.ts";
 import type { UserInputState } from "../lib/types.ts";
+import { Markdown } from "./Markdown.tsx";
 
 export function UserInputCard({ sessionId, input }: { sessionId: string; input: UserInputState }) {
   const items = input.items ?? [];
@@ -11,6 +12,8 @@ export function UserInputCard({ sessionId, input }: { sessionId: string; input: 
   const [answers, setAnswers] = useState<string[]>(() => questions.map(() => ""));
   const [skipped, setSkipped] = useState<boolean[]>(() => questions.map(() => false));
   const [customOpen, setCustomOpen] = useState<boolean[]>(() => questions.map(() => false));
+  const [planText, setPlanText] = useState(() => input.plan ?? "");
+  const [editingPlan, setEditingPlan] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,6 +23,8 @@ export function UserInputCard({ sessionId, input }: { sessionId: string; input: 
     setAnswers((input.questions ?? []).map(() => ""));
     setSkipped((input.questions ?? []).map(() => false));
     setCustomOpen((input.questions ?? []).map(() => false));
+    setPlanText(input.plan ?? "");
+    setEditingPlan(false);
     setBusy(false);
     setError(null);
   }, [input.requestId]);
@@ -38,6 +43,30 @@ export function UserInputCard({ sessionId, input }: { sessionId: string; input: 
       setBusy(false);
     }
   };
+
+  if (!pending && input.kind === "plan") {
+    const finalPlan = input.values?.find((value) => !value.rejected)?.value?.trim() || input.plan || "";
+    const edited = finalPlan.replace(/\s+/g, " ") !== (input.plan ?? "").replace(/\s+/g, " ");
+    const approved = input.status === "submitted";
+    const statusLabel = input.status === "rejected" || input.status === "cancelled" ? "cancelled" : input.status === "timeout" ? "timed out" : input.status;
+    return (
+      <div className="user-input-card resolved plan-card">
+        <div className="user-input-head">
+          {approved ? <Check size={14} /> : <Ban size={14} />}
+          <span>{approved ? (edited ? "Plan approved with edits" : "Plan approved") : "Plan review closed"}</span>
+          {!approved && <span className="user-input-status">{statusLabel}</span>}
+        </div>
+        {approved && finalPlan && (
+          <div className="plan-body">
+            <Markdown text={finalPlan} />
+          </div>
+        )}
+        {input.status === "timeout" && <div className="user-input-note">This plan review timed out after 3 minutes.</div>}
+        {input.status === "cancelled" && <div className="user-input-note">This plan review was cancelled.</div>}
+        {input.status === "rejected" && <div className="user-input-note">You cancelled this plan.</div>}
+      </div>
+    );
+  }
 
   if (!pending) {
     const valuesList = input.values ?? [];
@@ -85,6 +114,56 @@ export function UserInputCard({ sessionId, input }: { sessionId: string; input: 
           <span>This request expired</span>
         </div>
         <div className="user-input-note">No response was received within 3 minutes.</div>
+      </div>
+    );
+  }
+
+  if (input.kind === "plan") {
+    const plan = planText.trim();
+    return (
+      <div className="user-input-card plan-card">
+        <div className="user-input-head">
+          <span>Plan review</span>
+          <span className="user-input-hint">Approve, edit, or cancel. The agent waits up to 3 minutes.</span>
+        </div>
+        {editingPlan ? (
+          <textarea
+            className="plan-editor"
+            value={planText}
+            onChange={(event) => setPlanText(event.target.value)}
+            rows={12}
+            spellCheck={false}
+            disabled={busy}
+            aria-label="Edit plan"
+          />
+        ) : (
+          <div className="plan-body">
+            <Markdown text={planText} />
+          </div>
+        )}
+        {error && <div className="error-box user-input-error">{error}</div>}
+        <div className="user-input-actions">
+          <button type="button" className="btn" onClick={() => void send({ action: "reject" })} disabled={busy}>
+            <Ban size={13} /> Cancel
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setEditingPlan((value) => !value)}
+            disabled={busy}
+            aria-pressed={editingPlan}
+          >
+            {editingPlan ? <Eye size={13} /> : <Pencil size={13} />} {editingPlan ? "Preview" : "Edit"}
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => void send({ action: "submit", values: [{ index: 0, request: "plan", value: plan }] })}
+            disabled={busy || !plan}
+          >
+            {busy ? <Loader2 size={13} className="spin" /> : <Check size={13} />} Approve plan
+          </button>
+        </div>
       </div>
     );
   }

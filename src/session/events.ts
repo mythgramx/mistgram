@@ -2,7 +2,7 @@ import type { AttachedFileRecord } from "../attachments/index.ts";
 
 export type SessionStatus = "idle" | "running" | "waiting" | "error" | "interrupted" | "aborted";
 
-export type UserInputKind = "form" | "questions";
+export type UserInputKind = "form" | "questions" | "plan";
 export type UserInputStatus = "pending" | "submitted" | "rejected" | "skipped" | "timeout" | "cancelled";
 
 export interface UserInputItem {
@@ -38,6 +38,8 @@ export interface UserInputState {
   createdAt: number;
   items?: UserInputItem[];
   questions?: UserInputQuestion[];
+  /** Plan text for a plan-review request. */
+  plan?: string;
   values?: UserInputValue[];
   answers?: UserInputAnswer[];
 }
@@ -99,6 +101,8 @@ export type AgentEvent =
       createdAt: number;
       items?: UserInputItem[];
       questions?: UserInputQuestion[];
+      /** Plan text for a plan-review request. */
+      plan?: string;
     }
   | {
       type: "user_input_response";
@@ -409,6 +413,7 @@ export function materialize(events: { seq: number; type: string; data: string; t
             createdAt: payload.createdAt ?? ev.ts,
             items: payload.items,
             questions: payload.questions,
+            plan: payload.plan,
           };
         }
         break;

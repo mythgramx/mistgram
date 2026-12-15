@@ -373,6 +373,7 @@ export class SessionStream {
           createdAt: payload.createdAt ?? ev.ts,
           items: payload.items,
           questions: payload.questions,
+          plan: payload.plan,
         };
         call.userInput = input;
         this.updateTool(call);

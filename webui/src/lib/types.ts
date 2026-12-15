@@ -70,7 +70,7 @@ export interface AttachedPreview {
   note?: string;
 }
 
-export type UserInputKind = "form" | "questions";
+export type UserInputKind = "form" | "questions" | "plan";
 export type UserInputStatus = "pending" | "submitted" | "rejected" | "skipped" | "timeout" | "cancelled";
 
 export interface UserInputItem {
@@ -106,6 +106,8 @@ export interface UserInputState {
   createdAt: number;
   items?: UserInputItem[];
   questions?: UserInputQuestion[];
+  /** Plan text for a plan-review request. */
+  plan?: string;
   values?: UserInputValue[];
   answers?: UserInputAnswer[];
 }

@@ -16,6 +16,7 @@ import {
   type AttachedFileSeed,
 } from "../attachments/index.ts";
 import { cancelSessionUserInputs } from "../interaction/index.ts";
+import { deleteSessionTodos } from "../todos/index.ts";
 import type { ModelInfo } from "../providers/types.ts";
 
 const log = createLogger("manager");
@@ -687,6 +688,7 @@ class SessionManager {
     cancelSessionUserInputs(id);
     await repo.deleteSession(id);
     await deleteSessionAttachedFiles(id);
+    await deleteSessionTodos(id);
     publish({ type: "session_deleted", sessionId: id });
     await this.broadcastList();
     return true;

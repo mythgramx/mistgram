@@ -8,6 +8,7 @@ import {
   Download,
   Files,
   FolderTree,
+  Globe,
   Loader2,
   Palette,
   PanelRightClose,
@@ -23,6 +24,7 @@ import { SessionStream } from "../lib/stream.ts";
 import type { SessionAssetIds } from "../lib/sessionAssets.ts";
 import type { Artifact, AttachedFile, Design, SlideProject, SubAgentRunSummary } from "../lib/types.ts";
 import { ArtifactPreview, ArtifactTypeIcon } from "./ArtifactPreview.tsx";
+import { BrowserPanel } from "./BrowserPanel.tsx";
 import { AttachedFileIcon } from "./AttachedFileIcon.tsx";
 import { AttachedFilePreview } from "./AttachedFilePreview.tsx";
 import { DesignCanvas } from "./DesignCanvas.tsx";
@@ -31,10 +33,19 @@ import { MessageList } from "./Messages.tsx";
 import { SlideViewer } from "./SlideViewer.tsx";
 import { TerminalPanel } from "./TerminalPanel.tsx";
 
-export type PanelTab = "files" | "attached" | "artifacts" | "slides" | "design" | "terminal" | "subagents";
+export type PanelTab =
+  | "files"
+  | "browser"
+  | "attached"
+  | "artifacts"
+  | "slides"
+  | "design"
+  | "terminal"
+  | "subagents";
 
 export const PANEL_TABS: { id: PanelTab; label: string; icon: typeof FolderTree }[] = [
   { id: "files", label: "Files", icon: FolderTree },
+  { id: "browser", label: "Browser", icon: Globe },
   { id: "attached", label: "Attached files", icon: Files },
   { id: "terminal", label: "Terminal", icon: SquareTerminal },
   { id: "artifacts", label: "Artifacts", icon: Boxes },
@@ -695,6 +706,9 @@ interface Props {
   subAgentFocus?: { id: string; nonce: number } | null;
   subAgentRuns?: SubAgentRunSummary[];
   sessionAssets?: SessionAssetIds;
+  browserFocus?: { url: string; nonce: number } | null;
+  onBrowserFocusHandled?: () => void;
+  chatUrls?: string[];
 }
 
 const EMPTY_SESSION_ASSETS: SessionAssetIds = { artifactIds: [], slideProjectIds: [], designIds: [] };
@@ -716,6 +730,9 @@ export function ChatSidePanel({
   subAgentFocus,
   subAgentRuns = EMPTY_SUB_AGENT_RUNS,
   sessionAssets = EMPTY_SESSION_ASSETS,
+  browserFocus,
+  onBrowserFocusHandled,
+  chatUrls = [],
 }: Props) {
   const navigate = useNavigate();
   const [showingMenu, setShowingMenu] = useState(false);
@@ -765,19 +782,38 @@ export function ChatSidePanel({
   useEffect(() => {
     if (!wasOpen.current && open) {
       const focused = Boolean(
-        slideFocus?.id || artifactFocus?.id || attachedFocus?.id || designFocus?.id || subAgentFocus?.id,
+        slideFocus?.id ||
+          artifactFocus?.id ||
+          attachedFocus?.id ||
+          designFocus?.id ||
+          subAgentFocus?.id ||
+          browserFocus?.url,
       );
       setShowingMenu(!focused && !openToContent.current);
       openToContent.current = false;
     }
     wasOpen.current = open;
-  }, [open, slideFocus?.id, artifactFocus?.id, attachedFocus?.id, designFocus?.id, subAgentFocus?.id]);
+  }, [open, slideFocus?.id, artifactFocus?.id, attachedFocus?.id, designFocus?.id, subAgentFocus?.id, browserFocus?.url]);
 
   useEffect(() => {
-    if (slideFocus?.id || artifactFocus?.id || attachedFocus?.id || designFocus?.id || subAgentFocus?.id) {
+    if (
+      slideFocus?.id ||
+      artifactFocus?.id ||
+      attachedFocus?.id ||
+      designFocus?.id ||
+      subAgentFocus?.id ||
+      browserFocus?.url
+    ) {
       setShowingMenu(false);
     }
-  }, [slideFocus?.nonce, artifactFocus?.nonce, attachedFocus?.nonce, designFocus?.nonce, subAgentFocus?.nonce]);
+  }, [
+    slideFocus?.nonce,
+    artifactFocus?.nonce,
+    attachedFocus?.nonce,
+    designFocus?.nonce,
+    subAgentFocus?.nonce,
+    browserFocus?.nonce,
+  ]);
 
   useEffect(() => {
     if (directOpen === lastDirectOpen.current) return;
@@ -891,8 +927,20 @@ export function ChatSidePanel({
               </button>
             </div>
           )}
-          <div className={`side-panel-body${presenting ? " presenting" : ""}${tab === "terminal" ? " terminal-body" : ""}`}>
+          <div
+            className={`side-panel-body${presenting ? " presenting" : ""}${tab === "terminal" ? " terminal-body" : ""}${
+              tab === "browser" ? " browser-body" : ""
+            }`}
+          >
             {tab === "files" && <FileBrowser root={workspace} />}
+            {tab === "browser" && (
+              <BrowserPanel
+                sessionId={sessionId}
+                urls={chatUrls}
+                focus={browserFocus}
+                onFocusHandled={onBrowserFocusHandled}
+              />
+            )}
             {tab === "attached" && (
               <AttachedFilesPanel
                 sessionId={sessionId}

@@ -12,6 +12,10 @@ export const SUB_AGENT_BLOCKED_TOOLS = new Set([
   "attach_files",
   "ask_for_something",
   "ask_question_to_user",
+  "embed_url",
+  "read_todos",
+  "todo_write",
+  "submit_plan",
 ]);
 
 export interface AssignableTool {
