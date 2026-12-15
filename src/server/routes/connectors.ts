@@ -7,7 +7,7 @@ import {
   startConnectorConnection,
 } from "../../composio/connect.ts";
 import {
-  connectorsFilePath,
+  connectorsStorePath,
   readConnectorsStore,
   saveConnectorsStore,
   updateConnectorConfig,
@@ -45,7 +45,7 @@ async function statusPayload(force = false) {
     apiKeyPreview: previewKey(store.apiKey),
     userId: store.userId,
     subAgentAccess: store.subAgentAccess,
-    storeFile: connectorsFilePath(),
+    storeFile: connectorsStorePath(),
   };
   if (!store.apiKey) {
     return {

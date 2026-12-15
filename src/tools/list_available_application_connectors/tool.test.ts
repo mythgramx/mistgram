@@ -53,12 +53,18 @@ const address = server.address();
 if (!address || typeof address === "string") throw new Error("Test server failed to bind");
 process.env.COMPOSIO_API_URL = `http://127.0.0.1:${address.port}`;
 
+const { ensureDatadir } = await import("../../datadir/index.ts");
+ensureDatadir();
+const { db } = await import("../../db/index.ts");
+await db.init();
+
 const { saveConnectorsStore, resetConnectorsStoreCache } = await import("../../composio/store.ts");
 const { resetCatalogCache } = await import("../../composio/catalog.ts");
 const { listAvailableConnectorsTool } = await import("./tool.ts");
 
 after(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  await db.close();
   await rm(root, { recursive: true, force: true });
 });
 

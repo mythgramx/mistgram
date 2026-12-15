@@ -418,7 +418,7 @@ export function ConnectorsPage() {
                     <a href="https://platform.composio.dev/" target="_blank" rel="noreferrer">
                       Composio dashboard
                     </a>
-                    . It is stored locally in <code>.mistgram/connectors/connectors.json</code> and only sent to
+                    . It is stored locally in <code>.mistgram/db/mistgram.sqlite</code> and only sent to
                     Composio.
                   </p>
                 </div>

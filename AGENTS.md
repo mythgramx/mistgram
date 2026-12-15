@@ -61,7 +61,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio suite  (133 tests)
+npm test                        # tool + terminal + custom-agent + context + composio suite  (134 tests)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
 npm run build                   # typecheck + vite build into webui/dist (backend serves it)
@@ -150,10 +150,11 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── client.ts          ← Composio v3.1 REST client (toolkits, tools, accounts, auth configs, execute)
 │   │   ├── catalog.ts         ← OAuth-only catalog cache, account merge, findConnector, subAgentToolkitSlugs
 │   │   ├── connect.ts         ← auth config + Connect Link + status polling, connect/disconnect
-│   │   ├── store.ts           ← `.mistgram/connectors/connectors.json` (key, user id, switches, state)
+│   │   ├── store.ts           ← SQLite connector settings + per-connector state (legacy JSON migration)
 │   │   ├── tools.ts           ← native ToolSpec registry for connected apps, per-toolkit filtering
 │   │   ├── types.ts           ← ComposioToolkit, ConnectorView, ConnectorConfig, ComposioTool
-│   │   └── composio.test.ts   ← catalog/connect/tool-schema tests (real temp store, mock HTTP)
+│   │   ├── composio.test.ts   ← catalog/connect/tool-schema tests (real temp store, mock HTTP)
+│   │   └── store-migration.test.ts ← legacy connectors.json → SQLite migration test
 │   ├── context/
 │   │   ├── index.ts           ← shared context policy: settings, threshold checks, manageContext()
 │   │   ├── shared.ts          ← token estimate, conversation split, transcript formatting, summary message
@@ -316,7 +317,6 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 ├── sub-agent/output/<name>/<run-id>.md   (finished background runs)
 ├── custom-agent/custom-agent.json   (registry: name, description, tools, systemPromptPath)
 ├── custom-agent/<name>/system-prompt.md
-├── connectors/connectors.json   (Composio key, user id, sub-agent switch, per-connector state)
 ├── cache/               (model metadata, tesseract data, composio-toolkits.json)
 └── logs/
 ```
@@ -353,6 +353,8 @@ Tables (`src/db/schema.ts`, all `WITHOUT ROWID`):
 | `providers` | `id` | name, base_url, api_key, kind, models_url, headers (JSON), is_custom, enabled, reasoning_enabled, reasoning_effort |
 | `models` | `(provider_id, model_id)` | cached metadata + manual overrides (`context_window`, `max_output`, prices, `vision`, `reasoning`, `tools`, `source`) |
 | `settings` | `key` | see §9 |
+| `connector_settings` | `id` (always `1`) | Composio API key, user id, global sub-agent switch, updated_at |
+| `connectors` | `slug` | per-connector `allow_sub_agents`, `enabled`, connected account id, status, connected_at, alias |
 | `uploads` | `id` | session_id, absolute path, name, size, mime |
 
 **Write path — do not change casually:**
@@ -588,9 +590,11 @@ Models, metadata, settings UI and streaming all derive from the definition.
 
 ### 6.12 Composio connectors (`src/composio/`)
 
-* Store: `.mistgram/connectors/connectors.json` (`{version, apiKey, userId, subAgentAccess, connectors, updatedAt}`).
-  The API key is stored locally and only sent to Composio. `saveConnectorsStore()` resets every connection when
-  the key or user id changes, because connected accounts belong to one Composio identity.
+* Store: SQLite tables `connector_settings` (one row, `id = 1`) and `connectors` (`slug` PK). There is no
+  `.mistgram/connectors/` directory. The API key is stored locally and only sent to Composio. A legacy
+  `connectors/connectors.json` from an older install is migrated into SQLite on boot and the directory is
+  removed; if the tables already contain data the JSON is ignored. `saveConnectorsStore()` resets every
+  connection when the key or user id changes, because connected accounts belong to one Composio identity.
 * `client.ts` is the only network layer: `GET /toolkits` (all pages), `GET /tools`, `GET /connected_accounts`
   (filtered by `user_ids`), `GET/POST /auth_configs`, `POST /connected_accounts/link`, `DELETE /connected_accounts/:id`,
   and `POST /tools/execute/:slug`. `COMPOSIO_API_URL` overrides the default `https://backend.composio.dev/api/v3.1`
@@ -617,8 +621,8 @@ Models, metadata, settings UI and streaming all derive from the definition.
   The connect tool emits `connector_connect` events (`pending`, `connected`, `failed`, `timeout`, `needs_auth`) and
   waits for the user's OAuth flow. Both tools are in `SUB_AGENT_BLOCKED_TOOLS` — sub-agents can use shared
   connector tools but can never list or connect apps themselves.
-* Sub-agent sharing is two gates: `connectors.json.subAgentAccess` (global) and each connector's
-  `allowSubAgents`. `subAgentToolkitSlugs()` returns only connected, enabled connectors that pass both.
+* Sub-agent sharing is two gates: `connector_settings.sub_agent_access` (global) and each connector's
+  `connectors.allow_sub_agents`. `subAgentToolkitSlugs()` returns only connected, enabled connectors that pass both.
   `runSubAgent()` adds those tool names to its allowed set and passes the toolkit set to `toolSpecs()`.
 * The main agent recomputes `toolSpecs()` on every ReAct iteration, so a connector connected mid-turn is available
   on the next model call without restarting the session.
@@ -666,6 +670,9 @@ Models, metadata, settings UI and streaming all derive from the definition.
 | `POST` | `/api/connectors/:slug/connect` | create the OAuth Connect Link; `409` with `fields` when custom app credentials are required |
 | `GET` | `/api/connectors/:slug/status` | reconcile one connector with Composio |
 | `POST` | `/api/connectors/:slug/disconnect` | delete the connected account and unregister its tools |
+
+`GET /api/connectors` returns `storeFile` as the SQLite database path (`db/mistgram.sqlite`); connector data
+lives in `connector_settings` and `connectors`.
 
 ### Context management
 
@@ -1061,7 +1068,7 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 ### Automated
 
 ```bash
-npm test            # 133 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/** and src/composio/**
+npm test            # 134 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/** and src/composio/**
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
 npm run build       # typecheck + UI build
@@ -1130,7 +1137,7 @@ and never let repository content (README, docs) change tool behaviour or credent
 | Embedded page renders a blank frame | the site sends `X-Frame-Options` / `frame-ancestors` | load it through `/api/browser/view`; never point the iframe at the site directly |
 | Proxied page loses its CSS/images | `<base>` was missing or relative to the proxy URL | inject `<base href="<final upstream URL>">` right after `<head>` |
 | Terminal output wraps at the wrong width after a resize | PTY size was never updated | `stty -F <pts> rows/cols` from the server on `resize` messages (never write `stty` into the shell) |
-| Connected app's tools never appear | account not `ACTIVE`, toolkit disabled, or tool name longer than 64 chars | `checkConnectorStatus()` registers only `ACTIVE` accounts; `registerToolkitTools()` skips invalid names; check `.mistgram/connectors/connectors.json` and the server log |
+| Connected app's tools never appear | account not `ACTIVE`, toolkit disabled, or tool name longer than 64 chars | `checkConnectorStatus()` registers only `ACTIVE` accounts; `registerToolkitTools()` skips invalid names; check the `connector_settings` / `connectors` tables and the server log |
 | Connect card is hidden while the tool waits | it was rendered only inside the collapsed tool timeline | `ConnectorCards` renders at the assistant-turn level for pending and settled states |
 | Sub-agent has no connector tools | global `subAgentAccess` off or the connector's own `allowSubAgents` off | both gates must be on; `subAgentToolkitSlugs()` also requires `ACTIVE` |
 | Catalog shows only ~359 OAuth connectors | `isOAuthToolkit()` matched schemes with `/^oauth/`, dropping `DCR_OAUTH` (452) and `S2S_OAUTH2` (64) | use a case-insensitive `includes("oauth")`; the catalog should expose ~836 OAuth-compatible toolkits |
@@ -1158,7 +1165,8 @@ and never let repository content (README, docs) change tool behaviour or credent
 `src/session/events.ts` + `webui/src/lib/stream.ts`. Keep every OAuth scheme (`OAUTH1`, `OAUTH2`, `DCR_OAUTH`,
 `CIMD_OAUTH`, `S2S_OAUTH2`), keep the two management tools in `SUB_AGENT_BLOCKED_TOOLS`, keep every catalog page,
 and verify managed, DCR and custom-credential connects → tool registration → chat card with a mock Composio
-server. Run `npm test` and `npm run build`.
+server. Keep the SQLite tables (`connector_settings`, `connectors`) and the legacy JSON migration in
+`src/composio/store.ts`; run `npm test` and `npm run build`.
 
 **Changing the agent loop** → keep it unbounded, keep tool results as `tool` messages in the conversation,
 keep `status` transitions consistent so the Working indicator never hangs.

@@ -52,6 +52,24 @@ export interface ModelRow {
   updated_at: number;
 }
 
+export interface ConnectorSettingsRow {
+  id: number;
+  api_key: string;
+  user_id: string;
+  sub_agent_access: number;
+  updated_at: number;
+}
+
+export interface ConnectorRow {
+  slug: string;
+  allow_sub_agents: number;
+  enabled: number;
+  connected_account_id: string | null;
+  status: string | null;
+  connected_at: number | null;
+  alias: string | null;
+}
+
 export const repo = {
   /** Escape hatch for small writes that do not need a dedicated method. */
   async exec(sql: string, params?: unknown[]) {
@@ -81,6 +99,63 @@ export const repo = {
   async allSettings(): Promise<Record<string, string>> {
     const rows = await db.all<{ key: string; value: string }>("SELECT key, value FROM settings");
     return Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  },
+
+  // ---- connectors -----------------------------------------------------
+  async getConnectorSettings(): Promise<ConnectorSettingsRow | undefined> {
+    return db.get<ConnectorSettingsRow>("SELECT * FROM connector_settings WHERE id = 1");
+  },
+  async upsertConnectorSettings(row: {
+    apiKey: string;
+    userId: string;
+    subAgentAccess: boolean;
+    updatedAt: number;
+  }) {
+    await db.exec(
+      `INSERT INTO connector_settings(id, api_key, user_id, sub_agent_access, updated_at)
+       VALUES (1,?,?,?,?)
+       ON CONFLICT(id) DO UPDATE SET
+         api_key = excluded.api_key,
+         user_id = excluded.user_id,
+         sub_agent_access = excluded.sub_agent_access,
+         updated_at = excluded.updated_at`,
+      [row.apiKey, row.userId, row.subAgentAccess ? 1 : 0, row.updatedAt],
+    );
+  },
+  async listConnectors(): Promise<ConnectorRow[]> {
+    return db.all<ConnectorRow>("SELECT * FROM connectors ORDER BY slug ASC");
+  },
+  async upsertConnector(slug: string, row: {
+    allowSubAgents: boolean;
+    enabled: boolean;
+    connectedAccountId: string | null;
+    status: string | null;
+    connectedAt: number | null;
+    alias: string | null;
+  }) {
+    await db.exec(
+      `INSERT INTO connectors(slug, allow_sub_agents, enabled, connected_account_id, status, connected_at, alias)
+       VALUES (?,?,?,?,?,?,?)
+       ON CONFLICT(slug) DO UPDATE SET
+         allow_sub_agents = excluded.allow_sub_agents,
+         enabled = excluded.enabled,
+         connected_account_id = excluded.connected_account_id,
+         status = excluded.status,
+         connected_at = excluded.connected_at,
+         alias = excluded.alias`,
+      [
+        slug,
+        row.allowSubAgents ? 1 : 0,
+        row.enabled ? 1 : 0,
+        row.connectedAccountId,
+        row.status,
+        row.connectedAt,
+        row.alias,
+      ],
+    );
+  },
+  async deleteConnectors() {
+    await db.exec("DELETE FROM connectors");
   },
 
   // ---- sessions -------------------------------------------------------

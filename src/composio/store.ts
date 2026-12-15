@@ -1,16 +1,25 @@
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { datadir } from "../datadir/index.ts";
+import { db } from "../db/index.ts";
+import { repo, type ConnectorRow } from "../db/repo.ts";
 import { Mutex } from "../util/async.ts";
-import { pathExists, readJson } from "../util/store.ts";
+import { createLogger } from "../util/logger.ts";
+import { readJson } from "../util/store.ts";
 import type { ConnectorConfig, ConnectorsStore } from "./types.ts";
 
 const VERSION = 1;
 const DEFAULT_USER_ID = "mistgram";
+const LEGACY_CONNECTORS_DIR = join(datadir.path, "connectors");
+const LEGACY_CONNECTORS_FILE = join(LEGACY_CONNECTORS_DIR, "connectors.json");
+const log = createLogger("composio");
 const lock = new Mutex();
 let cached: ConnectorsStore | null = null;
+let legacyMigration: Promise<void> | null = null;
 
-export function connectorsFilePath(): string {
-  return datadir.connectorsFile;
+export function connectorsStorePath(): string {
+  return datadir.databaseFile;
 }
 
 export function defaultUserId(): string {
@@ -55,24 +64,117 @@ function normalize(raw: unknown): ConnectorsStore {
   };
 }
 
-async function persist(store: ConnectorsStore): Promise<void> {
-  await mkdir(datadir.connectors, { recursive: true });
-  const file = connectorsFilePath();
-  const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(temp, `${JSON.stringify(store, null, 2)}\n`, "utf8");
-  await rename(temp, file);
+function configFromRow(row: ConnectorRow): ConnectorConfig {
+  return {
+    allowSubAgents: row.allow_sub_agents === 1,
+    enabled: row.enabled === 1,
+    connectedAccountId: row.connected_account_id,
+    status: row.status,
+    connectedAt: row.connected_at,
+    alias: row.alias,
+  };
+}
+
+async function readFromDb(): Promise<ConnectorsStore> {
+  const [settings, rows] = await Promise.all([repo.getConnectorSettings(), repo.listConnectors()]);
+  const connectors: Record<string, ConnectorConfig> = {};
+  for (const row of rows) connectors[row.slug] = configFromRow(row);
+  return {
+    version: VERSION,
+    apiKey: settings?.api_key?.trim() ?? "",
+    userId: settings?.user_id?.trim() || DEFAULT_USER_ID,
+    subAgentAccess: settings?.sub_agent_access === 1,
+    connectors,
+    updatedAt: settings?.updated_at ?? 0,
+  };
+}
+
+async function removeLegacyDir(): Promise<void> {
+  await rm(LEGACY_CONNECTORS_DIR, { recursive: true, force: true }).catch((err: Error) => {
+    log.warn(`could not remove legacy connectors directory: ${err.message}`);
+  });
+}
+
+async function migrateLegacyJson(): Promise<void> {
+  if (legacyMigration) return legacyMigration;
+  legacyMigration = (async () => {
+    if (!existsSync(LEGACY_CONNECTORS_FILE)) {
+      if (existsSync(LEGACY_CONNECTORS_DIR)) await removeLegacyDir();
+      return;
+    }
+    const raw = await readJson<unknown>(LEGACY_CONNECTORS_FILE);
+    if (raw === null) {
+      log.warn(`legacy connectors file is not valid JSON: ${LEGACY_CONNECTORS_FILE}`);
+      return;
+    }
+    const legacy = normalize(raw);
+    const current = await readFromDb();
+    if (!current.apiKey && Object.keys(current.connectors).length === 0) {
+      const statements: { sql: string; params?: unknown[] }[] = [
+        {
+          sql: `INSERT INTO connector_settings(id, api_key, user_id, sub_agent_access, updated_at)
+                VALUES (1,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET
+                  api_key = excluded.api_key,
+                  user_id = excluded.user_id,
+                  sub_agent_access = excluded.sub_agent_access,
+                  updated_at = excluded.updated_at`,
+          params: [legacy.apiKey, legacy.userId, legacy.subAgentAccess ? 1 : 0, legacy.updatedAt || Date.now()],
+        },
+        ...Object.entries(legacy.connectors).map(([slug, config]) => ({
+          sql: `INSERT INTO connectors(slug, allow_sub_agents, enabled, connected_account_id, status, connected_at, alias)
+                VALUES (?,?,?,?,?,?,?)
+                ON CONFLICT(slug) DO UPDATE SET
+                  allow_sub_agents = excluded.allow_sub_agents,
+                  enabled = excluded.enabled,
+                  connected_account_id = excluded.connected_account_id,
+                  status = excluded.status,
+                  connected_at = excluded.connected_at,
+                  alias = excluded.alias`,
+          params: [
+            slug,
+            config.allowSubAgents ? 1 : 0,
+            config.enabled ? 1 : 0,
+            config.connectedAccountId,
+            config.status,
+            config.connectedAt,
+            config.alias,
+          ],
+        })),
+      ];
+      await db.execMany(statements);
+      log.info(`migrated ${Object.keys(legacy.connectors).length} connectors from JSON to SQLite`);
+    } else {
+      log.info("ignored legacy connectors JSON because SQLite already has connector data");
+    }
+    cached = null;
+    await removeLegacyDir();
+  })().catch((err: Error) => {
+    log.warn(`connector migration failed: ${err.message}`);
+    legacyMigration = null;
+  });
+  return legacyMigration;
 }
 
 export async function readConnectorsStore(): Promise<ConnectorsStore> {
   if (cached) return cached;
-  cached = normalize(await readJson<unknown>(connectorsFilePath()));
+  await migrateLegacyJson();
+  cached = await readFromDb();
   return cached;
 }
 
 export async function ensureConnectorsStore(): Promise<ConnectorsStore> {
-  const store = await readConnectorsStore();
-  if (!(await pathExists(connectorsFilePath()))) await persist(store);
-  return store;
+  await migrateLegacyJson();
+  if (!(await repo.getConnectorSettings())) {
+    await repo.upsertConnectorSettings({
+      apiKey: "",
+      userId: DEFAULT_USER_ID,
+      subAgentAccess: false,
+      updatedAt: Date.now(),
+    });
+  }
+  cached = await readFromDb();
+  return cached;
 }
 
 export async function saveConnectorsStore(
@@ -93,8 +195,21 @@ export async function saveConnectorsStore(
       connectors: identityChanged ? {} : current.connectors,
       updatedAt: Date.now(),
     };
+    const statements: { sql: string; params?: unknown[] }[] = [
+      {
+        sql: `INSERT INTO connector_settings(id, api_key, user_id, sub_agent_access, updated_at)
+              VALUES (1,?,?,?,?)
+              ON CONFLICT(id) DO UPDATE SET
+                api_key = excluded.api_key,
+                user_id = excluded.user_id,
+                sub_agent_access = excluded.sub_agent_access,
+                updated_at = excluded.updated_at`,
+        params: [next.apiKey, next.userId, next.subAgentAccess ? 1 : 0, next.updatedAt],
+      },
+    ];
+    if (identityChanged) statements.push({ sql: "DELETE FROM connectors" });
+    await db.execMany(statements);
     cached = next;
-    await persist(next);
     return next;
   });
 }
@@ -110,13 +225,12 @@ export async function updateConnectorConfig(
       ...current.connectors[slug],
       ...patch,
     };
-    const next: ConnectorsStore = {
+    await repo.upsertConnector(slug, nextConfig);
+    cached = {
       ...current,
       connectors: { ...current.connectors, [slug]: nextConfig },
       updatedAt: Date.now(),
     };
-    cached = next;
-    await persist(next);
     return nextConfig;
   });
 }
@@ -129,4 +243,5 @@ export async function getConnectorConfig(slug: string): Promise<ConnectorConfig>
 /** Test hook: drop the in-process cache so a new MISTGRAM_ROOT is picked up. */
 export function resetConnectorsStoreCache(): void {
   cached = null;
+  legacyMigration = null;
 }

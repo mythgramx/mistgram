@@ -15,6 +15,24 @@ let reader: SqliteDb | null = null;
 let readyResolve: (v: { version: string; driver: string }) => void;
 const ready = new Promise<{ version: string; driver: string }>((r) => (readyResolve = r));
 
+/**
+ * Worker threads reject most Node CLI flags. Keep only the TypeScript loader so
+ * `tsx --test` (which passes many V8 flags) can still start the writer.
+ */
+function workerExecArgv(): string[] {
+  const args: string[] = [];
+  for (let i = 0; i < process.execArgv.length; i++) {
+    const arg = process.execArgv[i];
+    if (arg === "--import") {
+      args.push("--import", process.execArgv[i + 1] ?? "tsx");
+      i++;
+    } else if (arg.startsWith("--import=")) {
+      args.push(arg);
+    }
+  }
+  return args.length ? args : ["--import", "tsx"];
+}
+
 function call<T = void>(payload: Record<string, unknown>, transfer?: any[]): Promise<T> {
   if (!worker) return Promise.reject(new Error("writer not started"));
   const id = ++seq;
@@ -63,7 +81,7 @@ export const db = {
     const workerUrl = new URL("../worker/writer.ts", import.meta.url);
     worker = new Worker(workerUrl, {
       env: { ...process.env, MISTGRAM_DB_FILE: datadir.databaseFile },
-      execArgv: process.execArgv.includes("--import") ? process.execArgv : [...process.execArgv, "--import", "tsx"],
+      execArgv: workerExecArgv(),
       stdout: true,
       stderr: true,
     });

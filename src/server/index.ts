@@ -85,8 +85,8 @@ async function main() {
   ]);
   const subAgents = await ensureSubAgentStore();
   await ensureCustomAgentStore();
-  await ensureConnectorsStore();
   const info = await db.init();
+  await ensureConnectorsStore();
   await manager.init();
   await subAgentManager.init();
   await contextRunManager.init();

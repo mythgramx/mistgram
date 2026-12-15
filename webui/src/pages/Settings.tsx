@@ -1488,7 +1488,7 @@ export function SettingsPage({ onChanged }: Props) {
                   <div>
                     <h3>Composio API</h3>
                     <p>
-                      Stored locally in <code>.mistgram/connectors/connectors.json</code> and sent only to Composio.
+                      Stored locally in <code>.mistgram/db/mistgram.sqlite</code> and sent only to Composio.
                       Create a project key in the{" "}
                       <a href="https://platform.composio.dev/" target="_blank" rel="noreferrer">
                         Composio dashboard

@@ -67,6 +67,24 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT NOT NULL
 ) WITHOUT ROWID;
 
+CREATE TABLE IF NOT EXISTS connector_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  api_key TEXT NOT NULL DEFAULT '',
+  user_id TEXT NOT NULL DEFAULT 'mistgram',
+  sub_agent_access INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS connectors (
+  slug TEXT PRIMARY KEY,
+  allow_sub_agents INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  connected_account_id TEXT,
+  status TEXT,
+  connected_at INTEGER,
+  alias TEXT
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS uploads (
   id TEXT PRIMARY KEY,
   session_id TEXT,
