@@ -56,10 +56,15 @@ function hostOf(url: string): string {
   }
 }
 
+/** Every page is fetched and rewritten by the backend so framing headers cannot blank the frame. */
+function previewSrc(url: string, version: number): string {
+  return `/api/browser/view?url=${encodeURIComponent(url)}&v=${version}`;
+}
+
 /**
- * Browser-style preview: address bar, history, reload, copy and an iframe that can load any
- * http(s) URL, including local dev servers. Sites that refuse framing stay blank, so the
- * toolbar always offers opening the page in a real browser tab.
+ * Browser-style preview: address bar, history, reload, copy and an iframe that loads any http(s) URL,
+ * including local dev servers. Pages are served through `/api/browser/view`, which drops framing
+ * headers and rewrites links, so sites like google.com render instead of staying blank.
  */
 export function BrowserPanel({ sessionId, urls, focus, onFocusHandled }: Props) {
   const [initialUrl] = useState(() => readStored(sessionId));
@@ -71,8 +76,10 @@ export function BrowserPanel({ sessionId, urls, focus, onFocusHandled }: Props) 
   const [loading, setLoading] = useState(Boolean(initialUrl));
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [title, setTitle] = useState<string | null>(null);
   const lastFocus = useRef(0);
   const copyTimer = useRef<number | null>(null);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
 
   const current = nav.pos >= 0 ? nav.stack[nav.pos] ?? null : null;
 
@@ -87,6 +94,7 @@ export function BrowserPanel({ sessionId, urls, focus, onFocusHandled }: Props) 
     setReloadKey((value) => value + 1);
     setLoading(true);
     setError(null);
+    setTitle(null);
   }, []);
 
   useEffect(() => {
@@ -105,6 +113,20 @@ export function BrowserPanel({ sessionId, urls, focus, onFocusHandled }: Props) 
       // Storage can be unavailable (private mode); the panel still works in memory.
     }
   }, [current, sessionId]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const frame = frameRef.current;
+      if (!frame || event.source !== frame.contentWindow) return;
+      const data = event.data as { source?: string; type?: string; url?: string; title?: string } | null;
+      if (!data || data.source !== "mistgram-browser") return;
+      if (data.type === "navigate" && data.url) navigateTo(data.url);
+      else if (data.type === "external" && data.url) window.open(data.url, "_blank", "noopener,noreferrer");
+      else if (data.type === "title" && data.title) setTitle(data.title);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [navigateTo]);
 
   useEffect(() => {
     return () => {
@@ -154,9 +176,6 @@ export function BrowserPanel({ sessionId, urls, focus, onFocusHandled }: Props) 
     if (copyTimer.current) window.clearTimeout(copyTimer.current);
     copyTimer.current = window.setTimeout(() => setCopied(false), 1500);
   };
-
-  const insecure =
-    Boolean(current) && current!.startsWith("http://") && window.location.protocol === "https:";
 
   return (
     <div className="browser-panel">
@@ -250,12 +269,6 @@ export function BrowserPanel({ sessionId, urls, focus, onFocusHandled }: Props) 
         </div>
       )}
 
-      {insecure && (
-        <div className="browser-hint warn">
-          This page is served over http inside an https app. The browser may block it — open it in a new tab if it
-          stays blank.
-        </div>
-      )}
       {error && <div className="browser-hint error">{error}</div>}
 
       {current ? (
@@ -266,21 +279,22 @@ export function BrowserPanel({ sessionId, urls, focus, onFocusHandled }: Props) 
             </div>
           )}
           <iframe
+            ref={frameRef}
             key={`${current}-${reloadKey}`}
             className="browser-frame"
-            title={`Embedded page: ${hostOf(current)}`}
-            src={current}
-            sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads allow-same-origin"
+            title={title ? `${title} — ${hostOf(current)}` : `Embedded page: ${hostOf(current)}`}
+            src={previewSrc(current, reloadKey)}
+            sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"
             referrerPolicy="no-referrer"
             allow="clipboard-read; clipboard-write; fullscreen"
             onLoad={() => setLoading(false)}
           />
           <div className="browser-foot">
             <span className="browser-foot-url" title={current}>
-              {current}
+              {title ? `${title} — ${current}` : current}
             </span>
             <span className="browser-foot-note">
-              Some sites refuse to be embedded. Use the external-link button if the page stays blank.
+              Proxied preview. Pages that need a login or heavy scripting work better in a real tab.
             </span>
           </div>
         </div>
@@ -288,7 +302,7 @@ export function BrowserPanel({ sessionId, urls, focus, onFocusHandled }: Props) 
         <div className="browser-empty">
           <Globe size={28} />
           <strong>No page open</strong>
-          <span>Embedded pages and any http(s) URL — including localhost — load here.</span>
+          <span>Any http(s) URL — google.com, docs, or a localhost dev server — loads here.</span>
           {urls.length > 0 ? (
             <div className="browser-list">
               <div className="browser-list-head">Embedded in this chat</div>

@@ -176,7 +176,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── terminal.ts        ← `/api/terminal` WebSocket bridge (input, resize, restart, output replay)
 │   │   ├── sse.ts             ← per-session SSE with replay (?after= / Last-Event-ID) + `reset`
 │   │   ├── fsutil.ts          ← directory listing / path validation helpers
-│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,workspace}.ts
+│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,workspace,browser}.ts
 │   ├── util/
 │   │   ├── ids.ts             ← newId() (crypto, no modulo bias), 30-char session ids
 │   │   ├── async.ts           ← sleep, Mutex, mapLimit, withTimeout
@@ -213,7 +213,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         │   ├── Markdown.tsx   ← memoized markdown blocks (GFM, tables, task lists, highlight.js)
         │   ├── PromptBox.tsx  ← composer: textarea, add-file/folder menu, workspace + model pickers, provider-logo chip, send/stop/add-to-queue
         │   ├── ChatSidePanel.tsx ← right rail + panel: Files, Browser, Attached files, Terminal, Artifacts, Slides, Design, Sub-agents
-        │   ├── BrowserPanel.tsx ← browser-style URL preview: address bar, history, reload, iframe, external tab
+        │   ├── BrowserPanel.tsx ← browser-style URL preview: address bar, history, reload, proxied iframe, external tab
         │   ├── TerminalPanel.tsx ← xterm.js PTY terminal over `/api/terminal`, persistent per chat/workspace
         │   ├── ArtifactPreview.tsx ← type-aware artifact viewer; `thumbnail` cards, `full` panel/modal modes (markdown/docs/text/code/JSON/CSV/HTML/design/slides) with raw toggle
         │   ├── SlideViewer.tsx ← slide navigation + download dialog (PNG/JPG/PPTX zip)
@@ -631,6 +631,7 @@ Models, metadata, settings UI and streaming all derive from the definition.
 | `GET` | `/api/models` · `/api/models/search?q=` | flat list / search |
 | `POST` | `/api/models/refresh-all` | refresh every enabled provider |
 | `GET` · `PUT` | `/api/settings` | settings + resolved defaults |
+| `GET` | `/api/browser/view?url=` | server-side preview proxy: strips framing headers, injects `<base>` + link bridge, passes images/PDF through |
 | `GET` | `/api/fs/list?path=` | folder browser (absolute paths) |
 | `POST` | `/api/fs/mkdir` | create folder in the current workspace |
 | `POST` | `/api/fs/default` | set default workspace |
@@ -738,9 +739,18 @@ Models, metadata, settings UI and streaming all derive from the definition.
 * **Files** browses the session workspace through `/api/workspace/*` with a text file viewer.
 * **Browser** (`BrowserPanel.tsx`) is a browser-style preview: address bar, back/forward history, reload,
   copy, open-in-new-tab, chips for the URLs embedded by this chat, and an iframe that loads any http(s)
-  URL including `http://localhost:…`. The last URL is kept in `sessionStorage` per chat. Sites that block
-  framing stay blank, so the toolbar always offers opening the page in a real browser tab; an https app
-  warns when the page is http. `embed_url` cards open this tab.
+  URL including `http://localhost:…`. The last URL is kept in `sessionStorage` per chat. `embed_url`
+  cards open this tab.
+  The frame never points at the site directly: every page is loaded through `GET /api/browser/view?url=`
+  (`src/server/routes/browser.ts`), which fetches it server-side, drops `X-Frame-Options` / CSP, injects
+  `<base href>` so assets keep resolving against the real origin, and injects a bridge script that
+  replays link clicks and GET forms as `postMessage` navigations through the proxy (POSTs and
+  `target=_blank` open in a real tab). Without it, sites like `google.com` or `github.com` render a blank
+  frame. The frame is sandboxed without `allow-same-origin`, so third-party script cannot touch the app's
+  storage or API. Limitations are inherent to an iframe proxy: pages whose UI is built by cross-origin
+  XHR (Google results, logged-in apps) render only their shell, so the toolbar always offers opening the
+  page in a real browser tab. Cloud metadata hosts are blocked; loopback and LAN stay allowed because dev
+  servers are the common case.
 * **Terminal** is a real xterm.js terminal backed by a persistent PTY shell on the user's machine
   (`src/terminal/index.ts`, `/api/terminal`). On POSIX it runs the shell under `script`, so `isatty`
   is true, ANSI/256/truecolor output and full-screen programs work; resize is applied with
@@ -1035,6 +1045,8 @@ and never let repository content (README, docs) change tool behaviour or credent
 | All design previews flash when one is selected | selection changed the iframe `src` (`embed=1` → `embed=1&scroll=1`), reloading frames, and every `DesignFrame` re-rendered | keep canvas frames permanently `scrollable` (stable `src`/`scrolling`) and memoize `DesignFrame`; only pointer-events change on selection |
 | Terminal WebSocket fails through the Vite/cloud proxy | `changeOrigin` rewrites `Host` to `127.0.0.1:1000`; browsers omit `Sec-Fetch-Site` on WS, so the origin check rejected the upgrade | compare `Origin` with `X-Forwarded-Host` as well as `Host` in `isSameOriginRequest` |
 | Terminal shows no colors or `isatty` is false | shell was spawned with plain pipes | POSIX sessions run under `script` for a real PTY; keep `TERM=xterm-256color` / `COLORTERM=truecolor` |
+| Embedded page renders a blank frame | the site sends `X-Frame-Options` / `frame-ancestors` | load it through `/api/browser/view`; never point the iframe at the site directly |
+| Proxied page loses its CSS/images | `<base>` was missing or relative to the proxy URL | inject `<base href="<final upstream URL>">` right after `<head>` |
 | Terminal output wraps at the wrong width after a resize | PTY size was never updated | `stty -F <pts> rows/cols` from the server on `resize` messages (never write `stty` into the shell) |
 
 ---

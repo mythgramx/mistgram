@@ -23,6 +23,7 @@ import { subAgentsRouter } from "./routes/subagents.ts";
 import { customAgentsRouter } from "./routes/customAgents.ts";
 import { contextRouter } from "./routes/context.ts";
 import { workspaceRouter } from "./routes/workspace.ts";
+import { browserRouter } from "./routes/browser.ts";
 import { handleTerminalSocket } from "./terminal.ts";
 import { ensureSkillsStore } from "../skills/index.ts";
 import { ensureArtifactsStore } from "../artifacts/index.ts";
@@ -132,6 +133,7 @@ async function main() {
   app.use("/api/custom-agents", customAgentsRouter);
   app.use("/api/context", contextRouter);
   app.use("/api/workspace", workspaceRouter);
+  app.use("/api/browser", browserRouter);
 
   const webuiDist = join(datadir.root, "webui", "dist");
   if (existsSync(join(webuiDist, "index.html"))) {
