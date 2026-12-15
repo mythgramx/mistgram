@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, formatPrice, formatTokens } from "../lib/api.ts";
-import type { ContextMethod, ExportPayload, ModelInfo, ProviderSummary, Settings } from "../lib/types.ts";
+import type { ConnectorsResponse, ContextMethod, ExportPayload, ModelInfo, ProviderSummary, Settings } from "../lib/types.ts";
 import {
   ArrowLeft,
   Check,
@@ -12,6 +12,8 @@ import {
   Gauge,
   Info,
   Layers,
+  Loader2,
+  Plug,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -609,7 +611,7 @@ export function SettingsPage({ onChanged }: Props) {
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [meta, setMeta] = useState<{ datadir: string; defaultWorkspace: string; platform: string } | null>(null);
-  const [tab, setTab] = useState<"models" | "preferences" | "context" | "data" | "about">("models");
+  const [tab, setTab] = useState<"models" | "preferences" | "context" | "connectors" | "data" | "about">("models");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: "", baseUrl: "", apiKey: "" });
@@ -648,6 +650,12 @@ export function SettingsPage({ onChanged }: Props) {
     customPanelFull: hasSidebarWidth(SIDEBAR_WIDTH_KEYS.panelFull),
   }));
   const [sidebarNotice, setSidebarNotice] = useState<string | null>(null);
+  const [connectorData, setConnectorData] = useState<ConnectorsResponse | null>(null);
+  const [connectorKey, setConnectorKey] = useState("");
+  const [connectorUserId, setConnectorUserId] = useState("mistgram");
+  const [connectorBusy, setConnectorBusy] = useState(false);
+  const [connectorError, setConnectorError] = useState<string | null>(null);
+  const [connectorNotice, setConnectorNotice] = useState<string | null>(null);
 
   const refreshSidebarWidths = () => {
     setSidebarWidths({
@@ -700,6 +708,48 @@ export function SettingsPage({ onChanged }: Props) {
     void reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (tab !== "connectors") return;
+    setConnectorError(null);
+    api
+      .connectors()
+      .then((res) => {
+        setConnectorData(res);
+        setConnectorUserId(res.userId);
+        if (res.error) setConnectorError(res.error);
+      })
+      .catch((err) => setConnectorError((err as Error).message));
+  }, [tab]);
+
+  const saveConnectorSettings = async (options: { clearKey?: boolean; subAgentAccess?: boolean } = {}) => {
+    if (!options.clearKey && options.subAgentAccess === undefined && !connectorData?.apiKeySet && !connectorKey.trim()) {
+      setConnectorError("Enter your Composio API key first.");
+      return;
+    }
+    setConnectorBusy(true);
+    setConnectorError(null);
+    setConnectorNotice(null);
+    try {
+      const body: { apiKey?: string; userId?: string; subAgentAccess?: boolean } = {};
+      if (options.clearKey) body.apiKey = "";
+      else if (connectorKey.trim()) body.apiKey = connectorKey.trim();
+      if (options.subAgentAccess !== undefined) body.subAgentAccess = options.subAgentAccess;
+      if (connectorUserId.trim() && connectorUserId.trim() !== connectorData?.userId) {
+        body.userId = connectorUserId.trim();
+      }
+      const res = await api.saveConnectorSettings(body);
+      setConnectorData(res);
+      setConnectorUserId(res.userId);
+      setConnectorKey("");
+      if (res.error) setConnectorError(res.error);
+      else setConnectorNotice(options.clearKey ? "Composio API key removed." : "Composio settings saved.");
+    } catch (err) {
+      setConnectorError((err as Error).message);
+    } finally {
+      setConnectorBusy(false);
+    }
+  };
 
   const selectModel = async (providerId: string, modelId: string) => {
     setSelectError(null);
@@ -908,6 +958,13 @@ export function SettingsPage({ onChanged }: Props) {
           <button className={`settings-nav-item${tab === "context" ? " active" : ""}`} onClick={() => setTab("context")}>
             <Gauge size={17} />
             <span>Context</span>
+          </button>
+          <button className={`settings-nav-item${tab === "connectors" ? " active" : ""}`} onClick={() => setTab("connectors")}>
+            <Plug size={17} />
+            <span>Connectors</span>
+            {connectorData?.connectedCount ? (
+              <span className="settings-nav-count">{connectorData.connectedCount}</span>
+            ) : null}
           </button>
           <button className={`settings-nav-item${tab === "data" ? " active" : ""}`} onClick={() => setTab("data")}>
             <Database size={17} />
@@ -1405,6 +1462,132 @@ export function SettingsPage({ onChanged }: Props) {
                   {contextBusy ? "Saving…" : "Save context settings"}
                 </button>
               </div>
+            </>
+          )}
+
+          {tab === "connectors" && (
+            <>
+              <div className="settings-page-head">
+                <div>
+                  <h2>Connectors</h2>
+                  <p>
+                    Composio gives the agent OAuth access to hundreds of apps. Add your project API key here, then
+                    manage connections on the Connectors page.
+                  </p>
+                </div>
+                <button className="btn" onClick={() => navigate("/connectors")}>
+                  <Plug size={15} /> Open connectors
+                </button>
+              </div>
+
+              {connectorNotice && <div className="settings-note">{connectorNotice}</div>}
+              {connectorError && <div className="connector-error">{connectorError}</div>}
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Composio API</h3>
+                    <p>
+                      Stored locally in <code>.mistgram/connectors/connectors.json</code> and sent only to Composio.
+                      Create a project key in the{" "}
+                      <a href="https://platform.composio.dev/" target="_blank" rel="noreferrer">
+                        Composio dashboard
+                      </a>
+                      .
+                    </p>
+                  </div>
+                  {connectorData?.apiKeySet && (
+                    <span className="connector-key-state">
+                      <Check size={13} /> Key saved
+                    </span>
+                  )}
+                </div>
+                <div className="settings-card-body">
+                  <div className="settings-form-grid">
+                    <div className="field">
+                      <label>API key</label>
+                      <input
+                        type="password"
+                        value={connectorKey}
+                        onChange={(event) => setConnectorKey(event.target.value)}
+                        placeholder={
+                          connectorData?.apiKeyPreview ? `Saved: ${connectorData.apiKeyPreview}` : "comp_…"
+                        }
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Composio user ID</label>
+                      <input
+                        value={connectorUserId}
+                        onChange={(event) => setConnectorUserId(event.target.value)}
+                        placeholder="mistgram"
+                        spellCheck={false}
+                      />
+                    </div>
+                  </div>
+                  <div className="settings-form-actions connector-setup-actions">
+                    {connectorData?.apiKeySet && (
+                      <button
+                        className="btn danger"
+                        onClick={() => saveConnectorSettings({ clearKey: true })}
+                        disabled={connectorBusy}
+                      >
+                        <Trash2 size={14} /> Remove key
+                      </button>
+                    )}
+                    <button className="btn primary" onClick={() => saveConnectorSettings()} disabled={connectorBusy}>
+                      {connectorBusy ? <Loader2 className="spin" size={14} /> : null} Save
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Sub-agent access</h3>
+                    <p>
+                      Allow sub-agents to use connected apps. Each connector also needs its own “Sub-agents” toggle
+                      on the Connectors page.
+                    </p>
+                  </div>
+                </div>
+                <div className="settings-card-body">
+                  <label className="context-toggle">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(connectorData?.subAgentAccess)}
+                      onChange={(event) => saveConnectorSettings({ subAgentAccess: event.target.checked })}
+                      disabled={connectorBusy || !connectorData?.apiKeySet}
+                    />
+                    <span>
+                      <strong>Allow sub-agents to use connected apps</strong>
+                      <span>The connector management tools stay restricted to the main agent.</span>
+                    </span>
+                  </label>
+                </div>
+              </section>
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Connection status</h3>
+                    <p>
+                      {connectorData?.connectedCount ?? 0} of {connectorData?.total ?? 0} OAuth-compatible connectors
+                      connected.
+                    </p>
+                  </div>
+                </div>
+                <div className="settings-card-body">
+                  <div className="settings-form-actions">
+                    <button className="btn" onClick={() => navigate("/connectors")}>
+                      <ExternalLink size={14} /> Manage connectors
+                    </button>
+                  </div>
+                </div>
+              </section>
             </>
           )}
 

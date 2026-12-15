@@ -11,7 +11,15 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { getClassWithColor } from "file-icons-js";
-import type { Artifact, AttachedFile, Design, MessageView, SlideProject, ToolCallView } from "../lib/types.ts";
+import type {
+  Artifact,
+  AttachedFile,
+  ConnectorConnectState,
+  Design,
+  MessageView,
+  SlideProject,
+  ToolCallView,
+} from "../lib/types.ts";
 import { api } from "../lib/api.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { requestOpenSubAgent } from "../lib/subAgentBus.ts";
@@ -59,6 +67,7 @@ import { Logo } from "./Logo.tsx";
 import { ArtifactTypeIcon } from "./ArtifactPreview.tsx";
 import { AttachedFileCards } from "./AttachedFileCards.tsx";
 import { UserInputCard } from "./UserInputCard.tsx";
+import { ConnectorConnectCard } from "./ConnectorConnectCard.tsx";
 
 function prettyArgs(args: string): string {
   try {
@@ -739,6 +748,28 @@ function SubAgentCards({ runs, onOpen }: { runs: SubAgentCall[]; onOpen: (runId:
     <div className="slide-cards" aria-label="Sub-agent runs">
       {runs.map((run) => (
         <SubAgentCard key={run.runId} run={run} onOpen={onOpen} />
+      ))}
+    </div>
+  );
+}
+
+/** Latest connector state per slug, in the order the connectors were first requested. */
+function connectorStates(messages: MessageView[]): ConnectorConnectState[] {
+  const bySlug = new Map<string, ConnectorConnectState>();
+  for (const message of messages) {
+    for (const call of message.toolCalls ?? []) {
+      if (call.connector?.slug) bySlug.set(call.connector.slug, call.connector);
+    }
+  }
+  return [...bySlug.values()];
+}
+
+function ConnectorCards({ connectors }: { connectors: ConnectorConnectState[] }) {
+  if (!connectors.length) return null;
+  return (
+    <div className="connector-connect-list" aria-label="Application connectors">
+      {connectors.map((connector) => (
+        <ConnectorConnectCard key={connector.slug} connector={connector} />
       ))}
     </div>
   );
@@ -1576,6 +1607,7 @@ function AssistantTurn({
   const artifactIds = presentedArtifactIds(visible);
   const attachedFiles = attachedFilesForTurn(visible);
   const subAgentRuns = subAgentCalls(visible);
+  const connectors = connectorStates(visible);
   const urls = embeddedUrls(visible);
   const lastItem = items[items.length - 1];
   const activeGroup = active && lastItem?.blocks ? lastItem.key : null;
@@ -1657,6 +1689,7 @@ function AssistantTurn({
       <ArtifactCards artifactIds={artifactIds} onOpen={onOpenArtifacts} />
       <AttachedFileCards files={attachedFiles} sessionId={sessionId} onOpen={onOpenAttached} />
       <EmbedUrlCards urls={urls} onOpen={onOpenUrl} />
+      <ConnectorCards connectors={connectors} />
       <SubAgentCards runs={subAgentRuns} onOpen={onOpenSubAgents} />
 
       {active && <Working />}

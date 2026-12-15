@@ -24,6 +24,7 @@ import { customAgentsRouter } from "./routes/customAgents.ts";
 import { contextRouter } from "./routes/context.ts";
 import { workspaceRouter } from "./routes/workspace.ts";
 import { browserRouter } from "./routes/browser.ts";
+import { connectorsRouter } from "./routes/connectors.ts";
 import { handleTerminalSocket } from "./terminal.ts";
 import { ensureSkillsStore } from "../skills/index.ts";
 import { ensureArtifactsStore } from "../artifacts/index.ts";
@@ -32,6 +33,8 @@ import { ensureSlidesStore } from "../slides/index.ts";
 import { ensureDesignsStore } from "../designs/index.ts";
 import { ensureSubAgentStore } from "../subagents/store.ts";
 import { ensureCustomAgentStore } from "../customagents/store.ts";
+import { ensureConnectorsStore } from "../composio/store.ts";
+import { refreshConnectedToolkits } from "../composio/tools.ts";
 import { subAgentManager } from "../subagents/manager.ts";
 import { contextRunManager } from "../context/compact/manager.ts";
 import { createLogger } from "../util/logger.ts";
@@ -82,10 +85,12 @@ async function main() {
   ]);
   const subAgents = await ensureSubAgentStore();
   await ensureCustomAgentStore();
+  await ensureConnectorsStore();
   const info = await db.init();
   await manager.init();
   await subAgentManager.init();
   await contextRunManager.init();
+  await refreshConnectedToolkits().catch((err) => log.warn(`connector tools not loaded: ${(err as Error).message}`));
 
   if (!(await repo.getSetting("default_workspace"))) {
     await repo.setSetting("default_workspace", datadir.defaultWorkspace);
@@ -134,6 +139,7 @@ async function main() {
   app.use("/api/context", contextRouter);
   app.use("/api/workspace", workspaceRouter);
   app.use("/api/browser", browserRouter);
+  app.use("/api/connectors", connectorsRouter);
 
   const webuiDist = join(datadir.root, "webui", "dist");
   if (existsSync(join(webuiDist, "index.html"))) {

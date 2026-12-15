@@ -61,7 +61,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context suite  (117 tests)
+npm test                        # tool + terminal + custom-agent + context + composio suite  (133 tests)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
 npm run build                   # typecheck + vite build into webui/dist (backend serves it)
@@ -146,6 +146,14 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   ├── customagents/
 │   │   ├── store.ts           ← `.mistgram/custom-agent/custom-agent.json` registry + system-prompt.md files
 │   │   └── types.ts           ← CustomAgentRecord, CustomAgentView
+│   ├── composio/
+│   │   ├── client.ts          ← Composio v3.1 REST client (toolkits, tools, accounts, auth configs, execute)
+│   │   ├── catalog.ts         ← OAuth-only catalog cache, account merge, findConnector, subAgentToolkitSlugs
+│   │   ├── connect.ts         ← auth config + Connect Link + status polling, connect/disconnect
+│   │   ├── store.ts           ← `.mistgram/connectors/connectors.json` (key, user id, switches, state)
+│   │   ├── tools.ts           ← native ToolSpec registry for connected apps, per-toolkit filtering
+│   │   ├── types.ts           ← ComposioToolkit, ConnectorView, ConnectorConfig, ComposioTool
+│   │   └── composio.test.ts   ← catalog/connect/tool-schema tests (real temp store, mock HTTP)
 │   ├── context/
 │   │   ├── index.ts           ← shared context policy: settings, threshold checks, manageContext()
 │   │   ├── shared.ts          ← token estimate, conversation split, transcript formatting, summary message
@@ -170,13 +178,13 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── index.ts           ← ALL_TOOLS + toolSpecs() (Zod → JSON Schema)
 │   │   ├── types.ts           ← defineTool/ok/fail, ToolContext, ToolResult
 │   │   ├── shared.ts          ← text-extension allow-list + shared walk/read helpers
-│   │   └── <name>/{tool.ts,tool.test.ts}   ← 32 tools
+│   │   └── <name>/{tool.ts,tool.test.ts}   ← 34 tools (incl. list/connect application connectors)
 │   ├── server/
 │   │   ├── index.ts           ← Express bootstrap, middleware, static UI, WS, graceful shutdown
 │   │   ├── terminal.ts        ← `/api/terminal` WebSocket bridge (input, resize, restart, output replay)
 │   │   ├── sse.ts             ← per-session SSE with replay (?after= / Last-Event-ID) + `reset`
 │   │   ├── fsutil.ts          ← directory listing / path validation helpers
-│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,workspace,browser}.ts
+│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,workspace,browser}.ts
 │   ├── util/
 │   │   ├── ids.ts             ← newId() (crypto, no modulo bias), 30-char session ids
 │   │   ├── async.ts           ← sleep, Mutex, mapLimit, withTimeout
@@ -190,10 +198,10 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
     ├── public/favicon.svg     ← app icon (logo on a black tile)
     └── src/
         ├── main.tsx           ← StrictMode + router
-        ├── App.tsx            ← layout, icon rail, WS subscription, routes (/chat/*, /settings, /archive, /skills, /sub-agents, /custom-agents, /artifacts, /slides, /designs, /side-by-side)
+        ├── App.tsx            ← layout, icon rail, WS subscription, routes (/chat/*, /settings, /archive, /skills, /sub-agents, /custom-agents, /artifacts, /slides, /designs, /connectors, /side-by-side)
         ├── pages/Home.tsx     ← prompt box with agent/workspace/model pickers, Home-only brand + V1 badge → /chat/session=<id>
         ├── pages/Chat.tsx     ← session view: SessionStream, composer, abort, context dashboard, draft handoff, header menu, dialogs
-        ├── pages/Settings.tsx ← settings page: Models / Preferences / Data / About, providers, logos, effort, chat import
+        ├── pages/Settings.tsx ← settings page: Models / Preferences / Context / Connectors / Data / About, providers, logos, effort, chat import
         ├── pages/Archive.tsx  ← archived chat list with Unarchive
         ├── pages/Skills.tsx   ← skill manager: create/edit/rename/delete/import/repair
         ├── pages/SubAgents.tsx ← sub-agent manager: create/edit/delete, tool allow-list, system-prompt upload
@@ -201,6 +209,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         ├── pages/Artifacts.tsx ← artifact manager: search, type filter, create/edit/delete, thumbnail cards + full preview popup
         ├── pages/Slides.tsx   ← slide project manager: preview, rename, delete, zip export (PNG/JPG/PPTX)
         ├── pages/Designs.tsx  ← design gallery: responsive preview, rename, delete, download
+        ├── pages/Connectors.tsx ← Composio connectors: API key, searchable OAuth grid, connect/disconnect, sub-agent toggles
         ├── pages/SideBySide.tsx ← two independent Chat panes with left/right session pickers and swap
         ├── components/
         │   ├── Messages.tsx   ← turn-grouped messages, Mistgram brand, Working indicator, inline tool rows, turn actions, search focus
@@ -224,6 +233,8 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         │   ├── QueuedPrompts.tsx ← pending prompt list above the chat composer with remove actions
         │   ├── ModelPicker.tsx ← current provider's model list with search + switch
         │   ├── ProviderLogo.tsx ← provider favicon/initials logo and website link (shared by settings and composer)
+        │   ├── ConnectorLogo.tsx ← connector logo with website favicon + initials fallbacks
+        │   ├── ConnectorConnectCard.tsx ← pending/connected/failed connector card with OAuth Connect button
         │   ├── Sidebar.tsx    ← 52px icon rail that expands into a chat-history sidebar with per-chat menu
         │   ├── ChatMenu.tsx   ← 380px chat-details flyout: status/workspace/provider/model/times/tokens, copy, rename, pin, delete
         │   ├── WorkspacePicker.tsx ← folder browser with absolute paths, "use as default"
@@ -305,7 +316,8 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 ├── sub-agent/output/<name>/<run-id>.md   (finished background runs)
 ├── custom-agent/custom-agent.json   (registry: name, description, tools, systemPromptPath)
 ├── custom-agent/<name>/system-prompt.md
-├── cache/               (model metadata, tesseract data)
+├── connectors/connectors.json   (Composio key, user id, sub-agent switch, per-connector state)
+├── cache/               (model metadata, tesseract data, composio-toolkits.json)
 └── logs/
 ```
 
@@ -574,6 +586,43 @@ Models, metadata, settings UI and streaming all derive from the definition.
   threshold marker and the last `before → after` pass.
 * Settings → **Context** selects the method and thresholds; the default is compaction.
 
+### 6.12 Composio connectors (`src/composio/`)
+
+* Store: `.mistgram/connectors/connectors.json` (`{version, apiKey, userId, subAgentAccess, connectors, updatedAt}`).
+  The API key is stored locally and only sent to Composio. `saveConnectorsStore()` resets every connection when
+  the key or user id changes, because connected accounts belong to one Composio identity.
+* `client.ts` is the only network layer: `GET /toolkits` (all pages), `GET /tools`, `GET /connected_accounts`
+  (filtered by `user_ids`), `GET/POST /auth_configs`, `POST /connected_accounts/link`, `DELETE /connected_accounts/:id`,
+  and `POST /tools/execute/:slug`. `COMPOSIO_API_URL` overrides the default `https://backend.composio.dev/api/v3.1`
+  (used by tests). `isOAuthToolkit()` keeps every toolkit whose `auth_schemes` or
+  `composio_managed_auth_schemes` contains `oauth` — `OAUTH1`, `OAUTH2`, `DCR_OAUTH`, `CIMD_OAUTH` and
+  `S2S_OAUTH2`. Do not use a prefix match: `DCR_OAUTH` and `S2S_OAUTH2` do not start with `oauth` and a prefix
+  filter drops hundreds of valid connectors.
+* `catalog.ts` caches the full OAuth catalog in `.mistgram/cache/composio-toolkits.json` for 6 hours and follows
+  every cursor — there is no connector limit. It merges live connected accounts and stored state into
+  `ConnectorView[]`, sorted connected-first. `findConnector()` resolves a slug or display name.
+* `connect.ts` creates/reuses the toolkit's OAuth auth config, creates the Connect Link, and polls the account
+  until `ACTIVE` (3-minute tool timeout). Managed apps use `use_composio_managed_auth`; custom apps use
+  `use_custom_auth` with the scheme from `pickOAuthScheme()` and the credentials supplied by the user. DCR
+  (`DCR_OAUTH`/`CIMD_OAUTH`) needs no credentials; `S2S_OAUTH2` collects its connection fields on Composio's
+  hosted page. `fetchToolkitAuthInfo()` reads `auth_config_details.fields.auth_config_creation` to build the
+  form, and `AuthCredentialsRequiredError` carries those fields to the route (409) and the chat card
+  (`needs_auth`). `checkConnectorStatus()` registers the toolkit's native tools as soon as the account is active;
+  `disconnectConnector()` deletes the account and unregisters its tools.
+* `tools.ts` keeps a process-wide registry of Composio tool specs (`ToolSpec` with `inputParametersToSchema`).
+  Tool names must match `^[A-Za-z0-9_-]{1,64}$` or they are skipped. `refreshConnectedToolkits()` runs at boot and
+  after connect/disconnect; `composioToolSpecs()` and `composioToolNames()` can be limited to a set of toolkit slugs.
+* Two native tools are registered in `ALL_TOOLS`:
+  `list_available_application_connectors` (no args) and `connect_applications_connectors({connector_name})`.
+  The connect tool emits `connector_connect` events (`pending`, `connected`, `failed`, `timeout`, `needs_auth`) and
+  waits for the user's OAuth flow. Both tools are in `SUB_AGENT_BLOCKED_TOOLS` — sub-agents can use shared
+  connector tools but can never list or connect apps themselves.
+* Sub-agent sharing is two gates: `connectors.json.subAgentAccess` (global) and each connector's
+  `allowSubAgents`. `subAgentToolkitSlugs()` returns only connected, enabled connectors that pass both.
+  `runSubAgent()` adds those tool names to its allowed set and passes the toolkit set to `toolSpecs()`.
+* The main agent recomputes `toolSpecs()` on every ReAct iteration, so a connector connected mid-turn is available
+  on the next model call without restarting the session.
+
 ---
 
 ## 7. API reference
@@ -604,6 +653,19 @@ Models, metadata, settings UI and streaming all derive from the definition.
 | `GET` | `/api/search?q=&session=` | search message/reasoning/tool text; omit `session` to search all chats |
 | `PATCH` | `/api/sessions/:id` | `{title?, workspace?, providerId?, modelId?, customAgent?}` |
 | `DELETE` | `/api/sessions/:id` | delete session + events |
+
+### Composio connectors
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/connectors` | store status + every OAuth connector with connection state |
+| `PUT` | `/api/connectors/settings` | `{apiKey?, userId?, subAgentAccess?}`; changing key/user resets connections |
+| `POST` | `/api/connectors/refresh` | force-refresh the catalog from Composio |
+| `PATCH` | `/api/connectors/:slug` | `{allowSubAgents?, enabled?}` |
+| `GET` | `/api/connectors/:slug/auth` | OAuth auth info: `{managed, authScheme, fields, hintUrl}` |
+| `POST` | `/api/connectors/:slug/connect` | create the OAuth Connect Link; `409` with `fields` when custom app credentials are required |
+| `GET` | `/api/connectors/:slug/status` | reconcile one connector with Composio |
+| `POST` | `/api/connectors/:slug/disconnect` | delete the connected account and unregister its tools |
 
 ### Context management
 
@@ -684,6 +746,9 @@ Models, metadata, settings UI and streaming all derive from the definition.
 * `/designs` → `DesignsPage` (gallery, responsive preview widths, rename/delete, download). Cards and the
   modal render each HTML design at a real 1440×900 / 834×1112 / 390×844 viewport and scale the whole
   iframe to fit, so desktop layouts never collapse into a narrow container.
+* `/connectors` → `ConnectorsPage` (Composio API key, searchable OAuth connector grid, connect/disconnect,
+  per-connector sub-agent toggle). The sidebar rail has a Plug button; Settings → Connectors holds the key,
+  user id and global sub-agent switch.
 * `/side-by-side?left=<id>&right=<id>` → `SideBySide` (two embedded `Chat` panes)
 * `/chat/session=<id>` → `Chat`. **Not a React Router param.** `App.tsx` matches `/chat/*` and parses
   `location.pathname`. Do not "fix" it into `:id`. `ChatRoute` keys `Chat` by id so switching chats
@@ -810,6 +875,19 @@ Models, metadata, settings UI and streaming all derive from the definition.
 * `save_artifacts` stays a normal tool row and does not produce a card.
 * In embedded/side-by-side chats where there is no right panel, Open falls back to `/artifacts`.
 
+### Connector cards
+
+* `connect_applications_connectors` shows a `ConnectorConnectCard` with the connector logo. While the tool is
+  waiting it renders at the assistant-turn level with a **Connect** button (opens the Composio OAuth link in a
+  new tab), so it is never hidden behind a collapsed tool timeline. When the connector needs custom OAuth app
+  credentials the card shows **Credentials required** and a **Configure** button that opens
+  `/connectors?connector=<slug>` with the credentials form already open.
+* `Messages.tsx` renders `ConnectorCards` after the turn's tool blocks and final text (pending, connected,
+  failed and timed-out states). `connectorStates()` keeps the latest state per slug, so a reconnect in the
+  same turn updates the same card instead of stacking duplicates.
+* `connector_connect` events drive the card in `stream.ts` and `materialize()`; the snapshot therefore keeps
+  the connector name, logo, app URL, OAuth link and status after a refresh.
+
 ### `SessionStream` (`src/lib/stream.ts`)
 
 Single source of truth for one session's view.
@@ -897,7 +975,10 @@ Single source of truth for one session's view.
 
 ### Settings
 
-`/settings` is a page with a left rail: **Models**, **Preferences**, **Data**, **About**. Models lists
+`/settings` is a page with a left rail: **Models**, **Preferences**, **Context**, **Connectors**, **Data**,
+**About**. Connectors stores the Composio API key, Composio user id and the global "Allow sub-agents to use
+connected apps" switch, and links to `/connectors`; the key is masked after saving and "Remove key" clears it.
+Models lists
 every provider with a logo resolved from the provider's `docsUrl`/`baseUrl` domain (Google favicon
 service, initials fallback); the logo is a link to the provider website. Cards also have key entry, save,
 "fetch models", model search/selection, manual context (`k`/`m`) + vision overrides, custom headers, and
@@ -953,6 +1034,7 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 | `tool_progress` | `toolCallId`, `stream: "stdout"\|"stderr"`, `chunk` |
 | `tool_result` | `toolCallId`, `name`, `output`, `isError`, `durationMs` |
 | `subagent_run` | `toolCallId`, `runId`, `agent` — links a tool call to its live sub-agent run |
+| `connector_connect` | `toolCallId`, `connector` (`slug`, `name`, `logo?`, `appUrl?`), `url`, `status` (`pending`\|`connected`\|`failed`\|`timeout`\|`needs_auth`), `message?`, `connectedAccountId?` |
 | `message_end` | `messageId`, `finishReason?` |
 | `retry` | `userMessageId` — assistant rows after that user message become `superseded` |
 | `queue` | `items` — current pending prompts (`id`, `text`, `attachments`, `createdAt`) |
@@ -979,7 +1061,7 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 ### Automated
 
 ```bash
-npm test            # 117 tests across src/tools/**, src/terminal/**, src/customagents/** and src/context/**
+npm test            # 133 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/** and src/composio/**
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
 npm run build       # typecheck + UI build
@@ -1048,6 +1130,11 @@ and never let repository content (README, docs) change tool behaviour or credent
 | Embedded page renders a blank frame | the site sends `X-Frame-Options` / `frame-ancestors` | load it through `/api/browser/view`; never point the iframe at the site directly |
 | Proxied page loses its CSS/images | `<base>` was missing or relative to the proxy URL | inject `<base href="<final upstream URL>">` right after `<head>` |
 | Terminal output wraps at the wrong width after a resize | PTY size was never updated | `stty -F <pts> rows/cols` from the server on `resize` messages (never write `stty` into the shell) |
+| Connected app's tools never appear | account not `ACTIVE`, toolkit disabled, or tool name longer than 64 chars | `checkConnectorStatus()` registers only `ACTIVE` accounts; `registerToolkitTools()` skips invalid names; check `.mistgram/connectors/connectors.json` and the server log |
+| Connect card is hidden while the tool waits | it was rendered only inside the collapsed tool timeline | `ConnectorCards` renders at the assistant-turn level for pending and settled states |
+| Sub-agent has no connector tools | global `subAgentAccess` off or the connector's own `allowSubAgents` off | both gates must be on; `subAgentToolkitSlugs()` also requires `ACTIVE` |
+| Catalog shows only ~359 OAuth connectors | `isOAuthToolkit()` matched schemes with `/^oauth/`, dropping `DCR_OAUTH` (452) and `S2S_OAUTH2` (64) | use a case-insensitive `includes("oauth")`; the catalog should expose ~836 OAuth-compatible toolkits |
+| Connect fails with “Default auth config not found” | toolkit has no Composio-managed credentials | create a `use_custom_auth` config with the toolkit's OAuth scheme; ask for `auth_config_creation` fields when they have no defaults |
 
 ---
 
@@ -1064,6 +1151,14 @@ and never let repository content (README, docs) change tool behaviour or credent
 
 **Changing providers** → definition file + `registry.ts`; keep metadata inference in `metadata.ts`
 (the UI depends on `contextWindow` / `vision` to render overrides correctly).
+
+**Changing Composio connectors** → `src/composio/*`, the two tools in `src/tools/`, `src/server/routes/connectors.ts`,
+`webui/src/pages/Connectors.tsx` (credentials dialog), the Settings Connectors tab,
+`ConnectorConnectCard.tsx` / `ConnectorLogo.tsx`, and the `connector_connect` event in
+`src/session/events.ts` + `webui/src/lib/stream.ts`. Keep every OAuth scheme (`OAUTH1`, `OAUTH2`, `DCR_OAUTH`,
+`CIMD_OAUTH`, `S2S_OAUTH2`), keep the two management tools in `SUB_AGENT_BLOCKED_TOOLS`, keep every catalog page,
+and verify managed, DCR and custom-credential connects → tool registration → chat card with a mock Composio
+server. Run `npm test` and `npm run build`.
 
 **Changing the agent loop** → keep it unbounded, keep tool results as `tool` messages in the conversation,
 keep `status` transitions consistent so the Working indicator never hangs.

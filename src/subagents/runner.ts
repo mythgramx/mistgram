@@ -1,4 +1,5 @@
 import { executeTool, getTool, killSessionShells, toolSpecs, type ToolExecution } from "../tools/index.ts";
+import { composioToolNames } from "../composio/tools.ts";
 import type { ToolContext } from "../tools/types.ts";
 import type { ChatMessage, ModelInfo, ProviderConfig } from "../providers/types.ts";
 import { streamWithDegradation } from "../agents/stream.ts";
@@ -16,6 +17,8 @@ export interface SubAgentRunnerInput {
   task: string;
   context?: string;
   allowedTools: string[];
+  /** Connected Composio toolkits this sub-agent may use. */
+  connectorToolkits?: string[];
 }
 
 interface AccumulatedToolCall {
@@ -35,7 +38,9 @@ function buildUserMessage(task: string, context?: string): string {
  */
 export async function runSubAgent(run: SubAgentRun, input: SubAgentRunnerInput): Promise<string> {
   const allowed = new Set(input.allowedTools);
-  const specs = toolSpecs({ vision: input.model.vision }, allowed);
+  const connectorToolkits = new Set(input.connectorToolkits ?? []);
+  const specs = toolSpecs({ vision: input.model.vision }, allowed, connectorToolkits);
+  for (const name of composioToolNames(connectorToolkits)) allowed.add(name);
   const toolsTokens = Math.ceil(JSON.stringify(specs).length / 4);
   const contextSettings = await loadContextSettings().catch(() => null);
   if (!run.contextWindow && input.model.contextWindow) run.contextWindow = input.model.contextWindow;

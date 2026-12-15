@@ -34,6 +34,9 @@ export const datadir = {
   subAgentsOutput: join(DATA_DIR, "sub-agent", "output"),
   customAgents: join(DATA_DIR, "custom-agent"),
   customAgentsFile: join(DATA_DIR, "custom-agent", "custom-agent.json"),
+  connectors: join(DATA_DIR, "connectors"),
+  connectorsFile: join(DATA_DIR, "connectors", "connectors.json"),
+  composioCacheFile: join(DATA_DIR, "cache", "composio-toolkits.json"),
   databaseFile: DATABASE_FILE,
   defaultWorkspace: ROOT,
 };
@@ -87,6 +90,7 @@ export function ensureDatadir(): void {
     datadir.subAgents,
     datadir.subAgentsOutput,
     datadir.customAgents,
+    datadir.connectors,
   ]) {
     mkdirSync(dir, { recursive: true });
   }

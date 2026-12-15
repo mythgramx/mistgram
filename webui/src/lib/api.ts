@@ -5,6 +5,10 @@ import type {
   AttachedPreview,
   Attachment,
   ContextRunSummary,
+  ConnectorAuthResponse,
+  ConnectorConnectResponse,
+  ConnectorsResponse,
+  ConnectorStatusResponse,
   CustomAgentDetail,
   CustomAgentsResponse,
   CustomAgentToolInfo,
@@ -266,6 +270,35 @@ export const api = {
     if (!res.ok) throw new Error(data?.error ?? "Upload failed");
     return data;
   },
+
+  connectors: () => request<ConnectorsResponse>("/connectors"),
+  saveConnectorSettings: (body: { apiKey?: string; userId?: string; subAgentAccess?: boolean }) =>
+    request<ConnectorsResponse>("/connectors/settings", { method: "PUT", body: JSON.stringify(body) }),
+  refreshConnectors: () => request<ConnectorsResponse>("/connectors/refresh", { method: "POST" }),
+  connectorAuth: (slug: string) =>
+    request<ConnectorAuthResponse>(`/connectors/${encodeURIComponent(slug)}/auth`),
+  connectConnector: async (slug: string, credentials?: Record<string, string>) => {
+    const res = await fetch(`${BASE}/connectors/${encodeURIComponent(slug)}/connect`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ credentials: credentials ?? undefined }),
+    });
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : null;
+    if (!res.ok && res.status !== 409) {
+      throw new Error(data?.error ?? `${res.status} ${res.statusText}`);
+    }
+    return data as ConnectorConnectResponse;
+  },
+  connectorStatus: (slug: string) =>
+    request<ConnectorStatusResponse>(`/connectors/${encodeURIComponent(slug)}/status`),
+  disconnectConnector: (slug: string) =>
+    request<ConnectorStatusResponse>(`/connectors/${encodeURIComponent(slug)}/disconnect`, { method: "POST" }),
+  updateConnector: (slug: string, body: { allowSubAgents?: boolean; enabled?: boolean }) =>
+    request<{ slug: string; config: { allowSubAgents: boolean; enabled: boolean } }>(
+      `/connectors/${encodeURIComponent(slug)}`,
+      { method: "PATCH", body: JSON.stringify(body) },
+    ),
 };
 
 export function attachedFileUrl(sessionId: string, fileId: string, mode: "raw" | "download" = "raw"): string {

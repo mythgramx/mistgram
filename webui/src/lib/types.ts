@@ -112,6 +112,17 @@ export interface UserInputState {
   answers?: UserInputAnswer[];
 }
 
+export interface ConnectorConnectState {
+  slug: string;
+  name: string;
+  logo?: string | null;
+  appUrl?: string | null;
+  url?: string | null;
+  status: "pending" | "connected" | "failed" | "timeout" | "needs_auth";
+  connectedAccountId?: string | null;
+  message?: string;
+}
+
 export interface ToolCallView {
   id: string;
   name: string;
@@ -123,6 +134,7 @@ export interface ToolCallView {
   subAgentName?: string;
   attachedFiles?: AttachedFile[];
   userInput?: UserInputState;
+  connector?: ConnectorConnectState;
 }
 
 export interface MessageView {
@@ -528,4 +540,78 @@ export interface CustomAgentDetail {
 export interface CustomAgentToolInfo {
   name: string;
   description: string;
+}
+
+export interface ConnectorCategory {
+  id: string;
+  name: string;
+}
+
+export interface Connector {
+  slug: string;
+  name: string;
+  description: string;
+  logo: string | null;
+  appUrl: string | null;
+  categories: ConnectorCategory[];
+  toolsCount: number;
+  authSchemes: string[];
+  managedAuth: boolean;
+  authScheme: string | null;
+  connected: boolean;
+  connectedAccountId: string | null;
+  status: string | null;
+  allowSubAgents: boolean;
+  enabled: boolean;
+}
+
+export interface ConnectorsResponse {
+  configured: boolean;
+  apiKeySet: boolean;
+  apiKeyPreview: string | null;
+  userId: string;
+  subAgentAccess: boolean;
+  storeFile: string;
+  connectors: Connector[];
+  total: number;
+  connectedCount: number;
+  fetchedAt: number | null;
+  stale: boolean;
+  error: string | null;
+}
+
+export interface ConnectorAuthField {
+  name: string;
+  label: string;
+  type: string;
+  required: boolean;
+  description: string;
+  default: string | null;
+  secret: boolean;
+}
+
+export interface ConnectorAuthResponse {
+  connector: { slug: string; name: string; logo: string | null; appUrl: string | null };
+  managed: boolean;
+  authScheme: string | null;
+  fields: ConnectorAuthField[];
+  hintUrl: string | null;
+}
+
+export interface ConnectorConnectResponse {
+  connector: { slug: string; name: string; logo: string | null; appUrl: string | null };
+  url?: string;
+  connectedAccountId?: string | null;
+  error?: string;
+  requiresCredentials?: boolean;
+  authScheme?: string | null;
+  fields?: ConnectorAuthField[];
+  hintUrl?: string | null;
+}
+
+export interface ConnectorStatusResponse {
+  slug: string;
+  connected: boolean;
+  status: string | null;
+  connectedAccountId: string | null;
 }

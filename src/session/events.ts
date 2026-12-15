@@ -175,6 +175,15 @@ export type AgentEvent =
       threshold: number;
       contextWindow?: number | null;
     }
+  | {
+      type: "connector_connect";
+      toolCallId: string;
+      connector: { slug: string; name: string; logo?: string | null; appUrl?: string | null };
+      url?: string | null;
+      status: "pending" | "connected" | "failed" | "timeout" | "needs_auth";
+      connectedAccountId?: string | null;
+      message?: string;
+    }
   | { type: "error"; message: string }
   | { type: "title"; title: string };
 
@@ -183,6 +192,17 @@ export interface StoredEvent {
   type: string;
   data: string;
   ts: number;
+}
+
+export interface ConnectorConnectState {
+  slug: string;
+  name: string;
+  logo?: string | null;
+  appUrl?: string | null;
+  url?: string | null;
+  status: "pending" | "connected" | "failed" | "timeout" | "needs_auth";
+  connectedAccountId?: string | null;
+  message?: string;
 }
 
 export interface ToolCallView {
@@ -196,6 +216,7 @@ export interface ToolCallView {
   subAgentName?: string;
   attachedFiles?: AttachedFileRecord[];
   userInput?: UserInputState;
+  connector?: ConnectorConnectState;
 }
 
 export interface MessageView {
@@ -424,6 +445,22 @@ export function materialize(events: { seq: number; type: string; data: string; t
           view.userInput.status = payload.status;
           view.userInput.values = payload.values;
           view.userInput.answers = payload.answers;
+        }
+        break;
+      }
+      case "connector_connect": {
+        const view = toolIndex.get(payload.toolCallId);
+        if (view) {
+          view.connector = {
+            slug: payload.connector?.slug ?? "",
+            name: payload.connector?.name ?? "",
+            logo: payload.connector?.logo ?? null,
+            appUrl: payload.connector?.appUrl ?? null,
+            url: payload.url ?? view.connector?.url ?? null,
+            status: payload.status,
+            connectedAccountId: payload.connectedAccountId ?? null,
+            message: payload.message,
+          };
         }
         break;
       }

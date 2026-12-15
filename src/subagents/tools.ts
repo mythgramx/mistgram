@@ -16,6 +16,8 @@ export const SUB_AGENT_BLOCKED_TOOLS = new Set([
   "read_todos",
   "todo_write",
   "submit_plan",
+  "list_available_application_connectors",
+  "connect_applications_connectors",
 ]);
 
 export interface AssignableTool {

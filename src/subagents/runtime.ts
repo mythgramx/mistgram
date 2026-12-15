@@ -2,6 +2,7 @@ import type { ChatMessage, ModelInfo, ProviderConfig } from "../providers/types.
 import { subAgentManager } from "./manager.ts";
 import { getSubAgent, readSubAgentPrompt, subAgentOutputPath } from "./store.ts";
 import { allowedToolNames } from "./tools.ts";
+import { subAgentToolkitSlugs } from "../composio/catalog.ts";
 import type { SubAgentCallResult, SubAgentRuntime } from "./types.ts";
 
 export interface SubAgentRuntimeOptions {
@@ -59,6 +60,7 @@ export function createSubAgentRuntime(opts: SubAgentRuntimeOptions): SubAgentRun
       const context = prepared.some((item) => item.entry.send_my_context)
         ? formatConversation(opts.getConversation())
         : "";
+      const connectorToolkits = await subAgentToolkitSlugs().catch(() => []);
 
       const results: SubAgentCallResult[] = [];
       const waiting: Promise<SubAgentCallResult>[] = [];
@@ -86,6 +88,7 @@ export function createSubAgentRuntime(opts: SubAgentRuntimeOptions): SubAgentRun
           task: entry.task,
           context: entry.send_my_context ? context : "",
           allowedTools: allowedToolNames(agent.tools, opts.model.vision),
+          connectorToolkits,
         };
 
         if (!wait_for_output) {

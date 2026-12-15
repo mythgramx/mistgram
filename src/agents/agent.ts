@@ -119,8 +119,6 @@ export class Agent {
     const session = this.session;
     session.setStatus("running");
     this.contextSettings = await loadContextSettings().catch(() => this.contextSettings);
-    const tools = toolSpecs({ vision: this.opts.model.vision }, this.opts.allowedTools ?? undefined);
-    const toolsTokens = Math.ceil(JSON.stringify(tools).length / 4);
     const system = this.opts.systemPrompt
       ? renderSystemPrompt(this.opts.systemPrompt, session.workspace)
       : await loadSystemPrompt(session.workspace);
@@ -137,6 +135,10 @@ export class Agent {
 
     while (true) {
       if (session.controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+
+      // Recomputed each iteration so connectors connected mid-turn become available immediately.
+      const tools = toolSpecs({ vision: this.opts.model.vision }, this.opts.allowedTools ?? undefined);
+      const toolsTokens = Math.ceil(JSON.stringify(tools).length / 4);
 
       const managed = await manageContext({
         sessionId: session.id,

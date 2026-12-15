@@ -4,7 +4,7 @@ import type { SessionSummary, SettingsResponse } from "../lib/types.ts";
 import { api } from "../lib/api.ts";
 import { useResizable, SIDEBAR_WIDTH_DEFAULTS, SIDEBAR_WIDTH_KEYS } from "../lib/useResizable.ts";
 import { ChatMenu } from "./ChatMenu.tsx";
-import { Archive, Bot, Boxes, Ellipsis, House, MessageSquare, Palette, PanelLeft, Pin, Plus, Presentation, Settings, Sparkles, UserRound, X } from "lucide-react";
+import { Archive, Bot, Boxes, Ellipsis, House, MessageSquare, Palette, PanelLeft, Pin, Plug, Plus, Presentation, Settings, Sparkles, UserRound, X } from "lucide-react";
 import { Logo } from "./Logo.tsx";
 
 interface Props {
@@ -194,6 +194,12 @@ export function Sidebar({ sessions, settings, open, onOpenChange, onNewChat, onO
     navigate("/designs");
   };
 
+  const openConnectors = () => {
+    setOpen(false);
+    setChatMenu(null);
+    navigate("/connectors");
+  };
+
   const renderSession = (session: SessionSummary) => {
     const isPinned = pinnedIds.includes(session.id);
     return (
@@ -317,6 +323,14 @@ export function Sidebar({ sessions, settings, open, onOpenChange, onNewChat, onO
         >
           <Palette size={19} />
         </button>
+        <button
+          className={`rail-btn${location.pathname === "/connectors" ? " active" : ""}`}
+          data-label="Connectors"
+          aria-label="Connectors"
+          onClick={openConnectors}
+        >
+          <Plug size={19} />
+        </button>
 
         <div className="rail-spacer" />
 
@@ -376,6 +390,9 @@ export function Sidebar({ sessions, settings, open, onOpenChange, onNewChat, onO
         </button>
         <button className={`sidebar-action${location.pathname === "/designs" ? " active" : ""}`} onClick={openDesigns}>
           <Palette size={19} /> Design
+        </button>
+        <button className={`sidebar-action${location.pathname === "/connectors" ? " active" : ""}`} onClick={openConnectors}>
+          <Plug size={19} /> Connectors
         </button>
 
         <div className="sidebar-section">

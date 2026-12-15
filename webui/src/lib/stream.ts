@@ -391,6 +391,22 @@ export class SessionStream {
         this.updateTool(call);
         break;
       }
+      case "connector_connect": {
+        const call = this.tools.get(payload.toolCallId);
+        if (!call) break;
+        call.connector = {
+          slug: payload.connector?.slug ?? "",
+          name: payload.connector?.name ?? "",
+          logo: payload.connector?.logo ?? null,
+          appUrl: payload.connector?.appUrl ?? null,
+          url: payload.url ?? call.connector?.url ?? null,
+          status: payload.status,
+          connectedAccountId: payload.connectedAccountId ?? null,
+          message: payload.message,
+        };
+        this.updateTool(call);
+        break;
+      }
       case "message_end":
         this.update(payload.messageId, (message) => ({ done: true, endedAt: ev.ts, ...closeReasoning(message) }));
         break;

@@ -35,7 +35,7 @@
     "start": "tsx src/server/index.ts",
     "build": "tsc --noEmit && (cd webui && npm run build)",
     "typecheck": "tsc --noEmit && (cd webui && npx tsc --noEmit)",
-    "test": "tsx --test \"src/tools/**/*.test.ts\" \"src/terminal/**/*.test.ts\" \"src/customagents/**/*.test.ts\" \"src/context/**/*.test.ts\"",
+    "test": "tsx --test \"src/tools/**/*.test.ts\" \"src/terminal/**/*.test.ts\" \"src/customagents/**/*.test.ts\" \"src/context/**/*.test.ts\" \"src/composio/**/*.test.ts\"",
     "lint": "oxlint src webui/src"
   }
 }

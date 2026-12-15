@@ -33,6 +33,13 @@ import { embedUrlTool } from "./embed_url/tool.ts";
 import { readTodosTool } from "./read_todos/tool.ts";
 import { todoWriteTool } from "./todo_write/tool.ts";
 import { submitPlanTool } from "./submit_plan/tool.ts";
+import { listAvailableConnectorsTool } from "./list_available_application_connectors/tool.ts";
+import { connectApplicationsConnectorsTool } from "./connect_applications_connectors/tool.ts";
+import {
+  composioToolSpecs,
+  executeRegisteredComposioTool,
+  isComposioTool,
+} from "../composio/tools.ts";
 
 export const ALL_TOOLS: ToolDef[] = [
   fileWrite,
@@ -67,6 +74,8 @@ export const ALL_TOOLS: ToolDef[] = [
   readTodosTool,
   todoWriteTool,
   submitPlanTool,
+  listAvailableConnectorsTool,
+  connectApplicationsConnectorsTool,
 ] as ToolDef[];
 
 const byName = new Map(ALL_TOOLS.map((t) => [t.name, t]));
@@ -82,9 +91,13 @@ export function zodToJsonSchema(schema: z.ZodType): Record<string, unknown> {
   return json;
 }
 
-export function toolSpecs(model: { vision?: boolean | null }, allowed?: Iterable<string>): ToolSpec[] {
+export function toolSpecs(
+  model: { vision?: boolean | null },
+  allowed?: Iterable<string>,
+  connectorToolkits?: Set<string> | null,
+): ToolSpec[] {
   const allow = allowed ? new Set(allowed) : null;
-  return ALL_TOOLS.filter((t) => (t.name === "read_image" ? model.vision !== false : true))
+  const base = ALL_TOOLS.filter((t) => (t.name === "read_image" ? model.vision !== false : true))
     .filter((t) => !allow || allow.has(t.name))
     .map((t) => ({
       type: "function" as const,
@@ -94,6 +107,11 @@ export function toolSpecs(model: { vision?: boolean | null }, allowed?: Iterable
         parameters: zodToJsonSchema(t.schema),
       },
     }));
+  const seen = new Set(base.map((spec) => spec.function.name));
+  const connectorSpecs = composioToolSpecs(connectorToolkits).filter(
+    (spec) => !seen.has(spec.function.name),
+  );
+  return [...base, ...connectorSpecs];
 }
 
 export interface ToolExecution {
@@ -107,7 +125,7 @@ export interface ToolExecution {
 export async function executeTool(name: string, callId: string, rawArgs: string, ctx: ToolContext): Promise<ToolExecution> {
   const tool = byName.get(name);
   const started = Date.now();
-  if (!tool) {
+  if (!tool && !isComposioTool(name)) {
     return {
       name,
       callId,
@@ -127,6 +145,26 @@ export async function executeTool(name: string, callId: string, rawArgs: string,
       result: { output: `Invalid JSON arguments for ${name}: ${(err as Error).message}`, isError: true },
       durationMs: Date.now() - started,
     };
+  }
+  if (!tool) {
+    try {
+      const output = await executeRegisteredComposioTool(name, args as Record<string, unknown>);
+      return {
+        name,
+        callId,
+        args: args as Record<string, unknown>,
+        result: { output },
+        durationMs: Date.now() - started,
+      };
+    } catch (err) {
+      return {
+        name,
+        callId,
+        args: args as Record<string, unknown>,
+        result: { output: `${name} failed: ${(err as Error).message}`, isError: true },
+        durationMs: Date.now() - started,
+      };
+    }
   }
   const parsed = tool.schema.safeParse(args);
   if (!parsed.success) {
