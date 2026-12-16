@@ -249,7 +249,8 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         │   ├── ModelPicker.tsx ← current provider's model list with search + switch
         │   ├── ProviderLogo.tsx ← provider favicon/initials logo and website link (shared by settings and composer)
         │   ├── ConnectorLogo.tsx ← connector logo with website favicon + initials fallbacks
-        │   ├── McpLogo.tsx    ← MCP server logo (favicon/initials, local-server terminal glyph)
+        │   ├── McpLogo.tsx    ← MCP server logo (favicon/initials, local servers use McpIcon)
+        │   ├── McpIcon.tsx    ← official Model Context Protocol mark (inline SVG, currentColor)
         │   ├── ConnectorConnectCard.tsx ← pending/connected/failed connector card with OAuth Connect button
         │   ├── Sidebar.tsx    ← 52px icon rail that expands into a chat-history sidebar with per-chat menu
         │   ├── ChatMenu.tsx   ← 380px chat-details flyout: status/workspace/provider/model/times/tokens, copy, rename, pin, delete
@@ -1100,7 +1101,10 @@ wide screens.
 
 ### Styling rules
 
-Icons come from `lucide-react`; do not add hand-drawn icon SVGs.
+Icons come from `lucide-react`; do not add hand-drawn icon SVGs. The one exception is `McpIcon.tsx`,
+which carries the official Model Context Protocol mark (rail, sidebar, Settings nav, MCP page, local
+server logo). Its geometry is set through an inline `style` because `.rail-btn svg` and friends force
+`19px` / `stroke-width: 2.75`, which would crush a 180-unit viewBox.
 
 `webui/src/styles/` only, imported exactly once from `main.tsx` (`import "./styles/index.css"`). Each
 module is a plain slice of the former single stylesheet, and `styles/index.css` imports them in the

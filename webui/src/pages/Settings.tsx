@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, formatPrice, formatTokens } from "../lib/api.ts";
+import { McpIcon } from "../components/McpIcon.tsx";
 import type {
   ConnectorsResponse,
   ContextMethod,
@@ -12,7 +13,6 @@ import type {
 } from "../lib/types.ts";
 import {
   ArrowLeft,
-  Blocks,
   Check,
   ChevronRight,
   Database,
@@ -988,7 +988,7 @@ export function SettingsPage({ onChanged }: Props) {
             ) : null}
           </button>
           <button className={`settings-nav-item${tab === "mcp" ? " active" : ""}`} onClick={() => setTab("mcp")}>
-            <Blocks size={17} />
+            <McpIcon size={19} />
             <span>MCP</span>
             {mcpData?.counts.connected ? (
               <span className="settings-nav-count">{mcpData.counts.connected}</span>

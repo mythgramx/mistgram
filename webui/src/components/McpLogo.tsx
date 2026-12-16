@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Terminal } from "lucide-react";
 import type { McpServerKind } from "../lib/types.ts";
+import { McpIcon } from "./McpIcon.tsx";
 
 function faviconFor(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -19,7 +19,7 @@ function initials(name: string): string {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
-/** Server mark: the remote server's own favicon, a terminal glyph for local servers, initials as a last resort. */
+/** Server mark: the remote server's own favicon, the MCP mark for local servers, initials as a last resort. */
 export function McpLogo({
   name,
   kind,
@@ -44,7 +44,7 @@ export function McpLogo({
         style={{ width: size, height: size, fontSize: size * 0.34 }}
         aria-hidden="true"
       >
-        {kind === "local" ? <Terminal size={size * 0.44} strokeWidth={1.8} /> : initials(name)}
+        {kind === "local" ? <McpIcon size={size * 0.6} /> : initials(name)}
       </span>
     );
   }

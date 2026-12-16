@@ -24,6 +24,7 @@ import {
 import { api } from "../lib/api.ts";
 import { connectGlobal } from "../lib/ws.ts";
 import type { McpAuthType, McpResponse, McpServer, McpTool } from "../lib/types.ts";
+import { McpIcon } from "../components/McpIcon.tsx";
 import { McpLogo } from "../components/McpLogo.tsx";
 
 const CONNECT_TIMEOUT_MS = 3 * 60 * 1000;
@@ -471,7 +472,7 @@ export function McpPage() {
           ) : filtered.length === 0 ? (
             <div className="mcp-empty">
               <span className="mcp-empty-icon">
-                <Blocks size={22} />
+                <McpIcon size={26} />
               </span>
               <div>
                 <strong>{servers.length ? "No servers match this search" : "No MCP servers yet"}</strong>

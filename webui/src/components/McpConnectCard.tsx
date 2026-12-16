@@ -1,4 +1,4 @@
-import { Blocks, Check, ExternalLink, Loader2, Settings2, X } from "lucide-react";
+import { Check, ExternalLink, Loader2, Settings2, X } from "lucide-react";
 import type { McpConnectState } from "../lib/types.ts";
 import { McpLogo } from "./McpLogo.tsx";
 
@@ -52,7 +52,7 @@ export function McpConnectCard({ server }: { server: McpConnectState }) {
       )}
       {connected && (
         <span className="mcp-connect-done" aria-label="Connected">
-          <Blocks size={15} />
+          <Check size={15} />
         </span>
       )}
     </div>
