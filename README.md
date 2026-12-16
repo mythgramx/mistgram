@@ -132,6 +132,35 @@ shared with sub-agents only when both the global switch (Settings → MCP) and t
 `list_available_mcp_servers`, `connect_local_mcp_server` and `connect_remote_mcp`; a pending OAuth
 sign-in shows an **Authorize** card in the chat instead of hiding inside the tool timeline.
 
+### ACP (Agent Client Protocol)
+
+Mistgram is an ACP agent, so editors that speak the protocol — Zed, JetBrains IDEs with the ACP
+plugin, and any other ACP client — can use it as their coding agent. It reuses the provider, API keys,
+model and custom agents you already configured here, and its tools run on the editor's project folder.
+
+One command, no extra configuration:
+
+```json
+{
+  "agent_servers": {
+    "mistgram": {
+      "command": "npx",
+      "args": ["--yes", "mistgram"]
+    }
+  }
+}
+```
+
+Settings → **ACP** shows the same snippet with a copy button, plus the active model and the agent
+ACP sessions use. It also writes `~/.mistgram/acp.json`, which is how the command finds this app's
+database from any project folder; set `MISTGRAM_ROOT` to point it somewhere else. Editors that launch
+the agent from a checkout can use `npx tsx bin/mistgram.js` instead of the published package.
+
+Streaming text, reasoning, tool calls (with file locations and live output) and the context meter all
+travel over ACP `session/update` notifications, and `session/cancel` stops the turn. Tools that only
+make sense in the app's own UI — `ask_for_something`, `submit_plan`, the artifact/slide/design
+presenters, and the connector and MCP connect helpers — are hidden from ACP sessions.
+
 ### Sessions
 
 - A new chat creates a 30-character session id (`[a-z0-9]`, `crypto.randomBytes`, no modulo bias) and
@@ -145,7 +174,9 @@ sign-in shows an **Authorize** card in the chat instead of hiding inside the too
 ## Architecture
 
 ```
+bin/mistgram.js      `npx --yes mistgram`: tsx loader + ACP stdio entry
 src/
+  acp/               ACP agent: stdio transport, session updates, editor config
   agents/            ReAct loop (agent.ts) + prompt/system-prompt.md
   db/                node:sqlite connection, schema, typed statements (repo.ts)
   datadir/           .mistgram creation, uploads, path helpers
@@ -297,7 +328,8 @@ environment variables are still accepted. Browser drafts, sidebar widths and ter
 | `npm start` | backend on :1000 |
 | `npm run build` | typecheck + production build of the web UI |
 | `npm run typecheck` | backend and frontend TypeScript checks |
-| `npm test` | tool test suite |
+| `npm test` | tool, terminal, context, MCP and ACP test suite |
+| `npm run acp` | run the ACP agent over stdio (`npx --yes mistgram` after publishing) |
 | `npm run lint` | oxlint |
 | `./start.sh` / `./stop.sh` | run/stop both services |
 
@@ -311,6 +343,8 @@ environment variables are still accepted. Browser drafts, sidebar widths and ter
   that the machine can reach it. Local runtimes must be running.
 - **Context meter shows `—`** — the provider did not report a context window; set it manually on the
   model row.
+- **ACP client cannot start the agent** — run `npx --yes mistgram --help` in a terminal; it must print
+  the usage text. If it says no model is configured, pick one in Settings → Models.
 - **Port already in use** — `./stop.sh`, or run with `BACKEND_PORT=1001 WEB_PORT=2001 ./start.sh`.
 - **Windows** — use Git Bash or WSL for `start.sh`/`stop.sh`; `npm run dev` works in PowerShell.
 

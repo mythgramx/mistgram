@@ -2,6 +2,7 @@ import { Router } from "express";
 import { repo } from "../../db/repo.ts";
 import { datadir } from "../../datadir/index.ts";
 import { getModels, listProviderSummaries } from "../../providers/service.ts";
+import { syncAcpConfig } from "../../acp/store.ts";
 import {
   CONTEXT_METHODS,
   DEFAULT_CONTEXT_SETTINGS,
@@ -23,6 +24,7 @@ const DEFAULTS: Record<string, unknown> = {
   context_sliding_threshold: DEFAULT_CONTEXT_SETTINGS.slidingThreshold,
   context_sliding_remove_percent: DEFAULT_CONTEXT_SETTINGS.slidingRemovePercent,
   context_subagents: DEFAULT_CONTEXT_SETTINGS.subagents,
+  acp_agent: "default",
 };
 
 const CONTEXT_PERCENT_KEYS = [
@@ -151,6 +153,10 @@ settingsRouter.put("/", async (req, res, next) => {
     for (const [key, value] of Object.entries(body)) {
       if (!/^[a-z0-9_]{1,64}$/i.test(key)) continue;
       await repo.setSetting(key, value === null || value === undefined ? "" : value);
+    }
+    if (["default_provider", "default_model", "default_workspace"].some((key) => key in body)) {
+      // Editors reuse these settings through the shared ACP config file.
+      await syncAcpConfig().catch(() => undefined);
     }
     res.json({ settings: coerce(await repo.allSettings()), context: await loadContextSettings() });
   } catch (err) {

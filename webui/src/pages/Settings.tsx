@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api, formatPrice, formatTokens } from "../lib/api.ts";
 import { McpIcon } from "../components/McpIcon.tsx";
 import type {
+  AcpOverview,
   ConnectorsResponse,
   ContextMethod,
   ExportPayload,
@@ -13,6 +14,7 @@ import type {
 } from "../lib/types.ts";
 import {
   ArrowLeft,
+  Cable,
   Check,
   ChevronRight,
   Database,
@@ -22,6 +24,7 @@ import {
   Info,
   Layers,
   Loader2,
+  Copy,
   Plug,
   Plus,
   RefreshCw,
@@ -33,6 +36,7 @@ import {
   X,
 } from "lucide-react";
 import { WorkspacePicker } from "../components/WorkspacePicker.tsx";
+import { copyText } from "../lib/clipboard.ts";
 import { ProviderLink, providerDomain } from "../components/ProviderLogo.tsx";
 import {
   hasSidebarWidth,
@@ -620,7 +624,7 @@ export function SettingsPage({ onChanged }: Props) {
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [meta, setMeta] = useState<{ datadir: string; defaultWorkspace: string; platform: string } | null>(null);
-  const [tab, setTab] = useState<"models" | "preferences" | "context" | "connectors" | "mcp" | "data" | "about">("models");
+  const [tab, setTab] = useState<"models" | "preferences" | "context" | "connectors" | "mcp" | "acp" | "data" | "about">("models");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: "", baseUrl: "", apiKey: "" });
@@ -668,6 +672,10 @@ export function SettingsPage({ onChanged }: Props) {
   const [mcpData, setMcpData] = useState<McpResponse | null>(null);
   const [mcpBusy, setMcpBusy] = useState(false);
   const [mcpError, setMcpError] = useState<string | null>(null);
+  const [acpData, setAcpData] = useState<AcpOverview | null>(null);
+  const [acpBusy, setAcpBusy] = useState(false);
+  const [acpError, setAcpError] = useState<string | null>(null);
+  const [acpCopied, setAcpCopied] = useState<"json" | "command" | null>(null);
 
   const refreshSidebarWidths = () => {
     setSidebarWidths({
@@ -728,6 +736,15 @@ export function SettingsPage({ onChanged }: Props) {
       .mcp()
       .then((res) => setMcpData(res))
       .catch((err) => setMcpError((err as Error).message));
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab !== "acp") return;
+    setAcpError(null);
+    api
+      .acp()
+      .then((res) => setAcpData(res))
+      .catch((err) => setAcpError((err as Error).message));
   }, [tab]);
 
   useEffect(() => {
@@ -948,6 +965,35 @@ export function SettingsPage({ onChanged }: Props) {
   const activeProvider = providers.find((provider) => provider.id === settings?.default_provider) ?? null;
   const customCount = providers.filter((provider) => provider.isCustom).length;
 
+  const acpAgentInfo = acpData?.agents.find((agent) => agent.name === acpData.selectedAgent) ?? null;
+  const changeAcpAgent = async (name: string) => {
+    setAcpBusy(true);
+    setAcpError(null);
+    try {
+      setAcpData(await api.saveAcpAgent(name));
+    } catch (err) {
+      setAcpError((err as Error).message);
+    } finally {
+      setAcpBusy(false);
+    }
+  };
+  const syncAcpConfigFile = async () => {
+    setAcpBusy(true);
+    setAcpError(null);
+    try {
+      setAcpData(await api.syncAcp());
+    } catch (err) {
+      setAcpError((err as Error).message);
+    } finally {
+      setAcpBusy(false);
+    }
+  };
+  const copyAcp = async (kind: "json" | "command", value: string) => {
+    if (!(await copyText(value))) return;
+    setAcpCopied(kind);
+    setTimeout(() => setAcpCopied(null), 2000);
+  };
+
   return (
     <div className="settings-page">
       <header className="settings-topbar">
@@ -993,6 +1039,10 @@ export function SettingsPage({ onChanged }: Props) {
             {mcpData?.counts.connected ? (
               <span className="settings-nav-count">{mcpData.counts.connected}</span>
             ) : null}
+          </button>
+          <button className={`settings-nav-item${tab === "acp" ? " active" : ""}`} onClick={() => setTab("acp")}>
+            <Cable size={17} />
+            <span>ACP</span>
           </button>
           <button className={`settings-nav-item${tab === "data" ? " active" : ""}`} onClick={() => setTab("data")}>
             <Database size={17} />
@@ -1703,6 +1753,156 @@ export function SettingsPage({ onChanged }: Props) {
                       <ExternalLink size={14} /> Manage MCP servers
                     </button>
                   </div>
+                </div>
+              </section>
+            </>
+          )}
+
+          {tab === "acp" && (
+            <>
+              <div className="settings-page-head">
+                <div>
+                  <h2>Agent Client Protocol</h2>
+                  <p>
+                    Run Mistgram inside Zed, JetBrains IDEs, or any ACP client. It uses the model, keys and
+                    tools you configured here.
+                  </p>
+                </div>
+              </div>
+
+              {acpError && <div className="connector-error">{acpError}</div>}
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Status</h3>
+                    <p>
+                      {acpData
+                        ? acpData.ready
+                          ? "An editor can connect right now."
+                          : acpData.issue
+                        : "Loading…"}
+                    </p>
+                  </div>
+                  <span className={`acp-badge${acpData ? (acpData.ready ? " ok" : " warn") : ""}`}>
+                    {acpData ? (acpData.ready ? "Ready" : "Needs setup") : "…"}
+                  </span>
+                </div>
+                <div className="settings-card-body">
+                  <ul className="acp-facts">
+                    <li>
+                      <span>Model</span>
+                      <strong>
+                        {acpData?.provider && acpData.model
+                          ? `${acpData.provider.name} · ${acpData.model.name}`
+                          : "Not selected"}
+                      </strong>
+                    </li>
+                    <li>
+                      <span>Agent</span>
+                      <strong>{acpAgentInfo ? (acpAgentInfo.custom ? acpAgentInfo.name : "Default agent") : "Default agent"}</strong>
+                    </li>
+                    <li>
+                      <span>Command</span>
+                      <code>{acpData?.command ?? "npx --yes mistgram"}</code>
+                    </li>
+                    <li>
+                      <span>Data</span>
+                      <code title={acpData?.dataDir}>{acpData?.dataDir ?? "…"}</code>
+                    </li>
+                    <li>
+                      <span>Shared config</span>
+                      <code title={acpData?.configFile}>{acpData?.configFile ?? "…"}</code>
+                    </li>
+                  </ul>
+                </div>
+              </section>
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Agent</h3>
+                    <p>
+                      Pick which Mistgram agent ACP sessions run. A custom agent keeps its own system prompt
+                      and tool list.
+                    </p>
+                  </div>
+                </div>
+                <div className="settings-card-body">
+                  <div className="field" style={{ maxWidth: 320 }}>
+                    <label>Agent for ACP</label>
+                    <select
+                      value={acpData?.selectedAgent ?? "default"}
+                      onChange={(event) => void changeAcpAgent(event.target.value)}
+                      disabled={acpBusy || !acpData}
+                    >
+                      {(acpData?.agents ?? [{ name: "default", description: "", custom: false }]).map((agent) => (
+                        <option key={agent.name} value={agent.name}>
+                          {agent.custom ? agent.name : "Default agent"}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <p className="acp-hint">
+                    {acpAgentInfo?.description || "The standard Mistgram agent with every tool."}
+                  </p>
+                  <div className="settings-form-actions">
+                    <button className="btn" onClick={() => void syncAcpConfigFile()} disabled={acpBusy}>
+                      <RefreshCw size={14} /> Rewrite config file
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Connect an editor</h3>
+                    <p>Paste this into your client's agent settings — it is the whole configuration.</p>
+                  </div>
+                </div>
+                <div className="settings-card-body">
+                  <div className="acp-code-wrap">
+                    <pre className="acp-code">{acpData?.editorConfigJson ?? '{\n  "agent_servers": {\n    "mistgram": {\n      "command": "npx",\n      "args": ["--yes", "mistgram"]\n    }\n  }\n}\n'}</pre>
+                    <button
+                      className="btn acp-copy"
+                      onClick={() => void copyAcp("json", acpData?.editorConfigJson ?? "")}
+                    >
+                      {acpCopied === "json" ? <Check size={14} /> : <Copy size={14} />}
+                      {acpCopied === "json" ? "Copied" : "Copy JSON"}
+                    </button>
+                  </div>
+                  <ol className="acp-steps">
+                    <li>Install an ACP client: Zed, or a JetBrains IDE with the ACP plugin.</li>
+                    <li>Open its agent settings and paste the JSON above.</li>
+                    <li>Select Mistgram and send a prompt. The first run fetches the package with npx.</li>
+                  </ol>
+                </div>
+              </section>
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Command</h3>
+                    <p>Start the agent yourself to check it boots.</p>
+                  </div>
+                </div>
+                <div className="settings-card-body">
+                  <div className="acp-command">
+                    <code>{acpData?.command ?? "npx --yes mistgram"}</code>
+                    <button
+                      className="btn"
+                      onClick={() => void copyAcp("command", acpData?.command ?? "npx --yes mistgram")}
+                    >
+                      {acpCopied === "command" ? <Check size={14} /> : <Copy size={14} />}
+                      {acpCopied === "command" ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                  <p className="acp-hint">
+                    It speaks ACP over stdio, so it waits for an editor instead of printing a prompt. The app
+                    writes <code>acp.json</code> next to your home folder so the command finds this data from
+                    any project; set <code>MISTGRAM_ROOT</code> to override it.
+                  </p>
                 </div>
               </section>
             </>

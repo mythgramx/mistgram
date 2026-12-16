@@ -30,7 +30,19 @@ function workerExecArgv(): string[] {
       args.push(arg);
     }
   }
-  return args.length ? args : ["--import", "tsx"];
+  return args.length ? args : ["--import", tsxLoader()];
+}
+
+/**
+ * A bare `tsx` specifier resolves against the process cwd, which is the user's project when the
+ * agent runs from an installed package. Resolve it from this module instead.
+ */
+function tsxLoader(): string {
+  try {
+    return import.meta.resolve("tsx");
+  } catch {
+    return "tsx";
+  }
 }
 
 function call<T = void>(payload: Record<string, unknown>, transfer?: any[]): Promise<T> {

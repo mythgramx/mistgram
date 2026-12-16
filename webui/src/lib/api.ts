@@ -1,4 +1,5 @@
 import type {
+  AcpOverview,
   Artifact,
   ArtifactsResponse,
   AttachedFile,
@@ -257,6 +258,10 @@ export const api = {
     request<{ id: string; name: string; baseUrl: string; hasKey: boolean; modelsUrl: string | null; kind: string }>(`/providers/${id}/config`),
 
   settings: () => request<SettingsResponse>("/settings"),
+  acp: () => request<AcpOverview>("/acp"),
+  saveAcpAgent: (agent: string) =>
+    request<AcpOverview>("/acp", { method: "PUT", body: JSON.stringify({ agent }) }),
+  syncAcp: () => request<AcpOverview>("/acp/sync", { method: "POST" }),
   saveSettings: (body: Record<string, unknown>) => request<{ settings: SettingsResponse["settings"] }>("/settings", { method: "PUT", body: JSON.stringify(body) }),
 
   dirs: (path?: string) => request<DirListing>(`/fs/list${path ? `?path=${encodeURIComponent(path)}` : ""}`),

@@ -20,6 +20,8 @@ Two processes:
 
 Data: `.mistgram/` next to the launch directory (SQLite + uploads + cache + logs).
 
+A third mode turns the same agent into an ACP agent for editors: `npx --yes mistgram` (see §6.13).
+
 The product is **Mistgram**. The GitHub project and some checkout folders are still named
 `mythgram-ai/mythgram` / `mythgram`; `webui/src/lib/links.ts` intentionally points at that remote until
 the repository is renamed. Old `.mythgram` data, `MYTHGRAM_*` env vars and `mythgram.*` browser keys are
@@ -61,7 +63,8 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio + mcp + session suite  (158 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + session suite  (166 tests)
+npm run acp                     # ACP agent over stdio (same as `npx --yes mistgram`)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
 npm run build                   # typecheck + vite build into webui/dist (backend serves it)
@@ -119,7 +122,17 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 ├── tsconfig.json              ← backend TS config (NodeNext, strict, erasableSyntaxOnly)
 ├── .oxlintrc.json             ← lint rules
 ├── start.sh / stop.sh         ← portable lifecycle scripts
+├── bin/mistgram.js            ← `npx --yes mistgram`: tsx loader, console→stderr, ACP stdio entry
 ├── src/
+│   ├── acp/
+│   │   ├── main.ts            ← ACP process: root resolution, stores, runtime, ndJsonStream(stdin/stdout)
+│   │   ├── app.ts             ← AgentApp handlers: initialize, session/new, session/prompt, session/cancel
+│   │   ├── session.ts         ← AcpSession (AgentRunSession) → SessionUpdate notifications, 16 ms coalescing
+│   │   ├── runtime.ts         ← provider/model/agent resolution shared with the app settings
+│   │   ├── config.ts          ← `~/.mistgram/acp.json` read/write + root resolution order
+│   │   ├── store.ts           ← app side: sync the config file, ACP overview, selected agent
+│   │   ├── tools.ts           ← ACP_BLOCKED_TOOLS (app-only UI tools) + allow-list filter
+│   │   └── acp.test.ts        ← handshake, prompt turn, real tool call, cancel, config, custom agent
 │   ├── agents/
 │   │   ├── agent.ts           ← ReAct loop, tool execution, stream degradation, images
 │   │   └── prompt/system-prompt.md   ← the agent's system prompt (loaded per turn)
@@ -704,6 +717,43 @@ Models, metadata, settings UI and streaming all derive from the definition.
 
 ---
 
+### 6.13 ACP agent (`src/acp/`)
+
+Mistgram is also an ACP (Agent Client Protocol) agent, so Zed, JetBrains IDEs and any other ACP client can
+drive the same ReAct loop, tools and context management. One command, no extra config:
+
+```json
+{ "agent_servers": { "mistgram": { "command": "npx", "args": ["--yes", "mistgram"] } } }
+```
+
+* `bin/mistgram.js` is the published `bin`: it redirects `console.log/info/warn` to stderr (stdout is the
+  protocol channel), registers the tsx ESM loader in-process, then imports `src/acp/main.ts`. `tsx` is a
+  runtime dependency, not a dev one, and `package.json` publishes `bin`, `src` and `webui/dist`.
+* `main.ts` resolves the data root (`MISTGRAM_ROOT` → `~/.mistgram/acp.json` → an app database above the
+  cwd → `~/.mistgram`), sets the env **before** importing `datadir`, ensures every store, opens the DB,
+  loads the runtime, then connects `ndJsonStream(stdout, stdin)`. `--help` and `--version` exit early and
+  print to stderr. Nothing but JSON-RPC may reach stdout.
+* `runtime.ts` reuses `default_provider`, `default_model`, `reasoning_effort`, `temperature`,
+  `default_workspace` and the `acp_agent` setting. It refuses to start with an actionable message when the
+  model is missing or lacks context/output/vision metadata, mirroring the app's validation.
+* `app.ts` handlers: `initialize` (protocol v1, `loadSession: false`, image + embedded context),
+  `session/new` (cwd from the editor, else the app workspace), `session/prompt` (serialized per session via
+  `session.turn`; `stopReason` `end_turn` or `cancelled`), `session/cancel` (notification → `session.abort()`).
+  The request `signal` is wired to the same abort so `$/cancel_request` works too.
+* `session.ts` implements the `AgentRunSession` surface `Agent` needs and maps events to `SessionUpdate`:
+  `agent_message_chunk`, `agent_thought_chunk`, `tool_call` (title from the target basename, `kind` from the
+  tool family, `locations` for absolute paths, `rawInput`), `tool_call_update` (`in_progress` for streamed
+  output, `completed`/`failed` with `content` + `rawOutput`), `session_info_update` for titles,
+  `usage_update` for the context meter. Text/reasoning/progress are coalesced over 16 ms; every non-delta
+  event flushes first so ordering is never inverted. ACP sessions are in-memory: no `sessions` row, no SSE.
+* `tools.ts` (`ACP_BLOCKED_TOOLS`) hides tools that need the app's own UI: `ask_for_something`,
+  `ask_question_to_user`, `submit_plan`, `attach_files`, the artifact/slide/design presenters, and the
+  connector/MCP connect helpers. Everything else runs with real absolute paths on the editor's folder.
+* App side: `/api/acp` (`GET`, `PUT {agent}`, `POST /sync`), the `acp_agent` setting, and
+  `syncAcpConfig()` on boot plus after `default_provider` / `default_model` / `default_workspace` change.
+  `~/.mistgram/acp.json` is how `npx --yes mistgram` finds this app's database from any project folder.
+  Settings → **ACP** shows the snippet, the agent picker and the config path.
+
 ## 7. API reference
 
 ### Sessions
@@ -774,6 +824,14 @@ lives in `connector_settings` and `connectors`.
 | `GET` | `/api/context/runs/:runId` | run snapshot `{session, messages, lastSeq}` |
 | `GET` | `/api/context/runs/:runId/events?after=` | **SSE** replay + live for the summary agent |
 | `POST` | `/api/context/runs/:runId/abort` | abort only that summary run |
+
+### ACP
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/acp` | command, editor JSON, config path, agents, active provider/model, readiness |
+| `PUT` | `/api/acp` | `{agent}` — `default` or a custom agent name; rewrites the shared config |
+| `POST` | `/api/acp/sync` | rewrite `~/.mistgram/acp.json` from the current settings |
 
 ### Providers / models / settings / files
 
@@ -1167,8 +1225,9 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 `default_workspace`, `default_provider`, `default_model`, `reasoning_effort` (defaults to `default`),
 `temperature`, `pinned_sessions` (array of session ids, sorted first in the sidebar),
 `context_method` (`compaction` default), `context_compact_threshold` (90), `context_sliding_threshold` (99),
-`context_sliding_remove_percent` (30), `context_subagents` (true). MCP settings live in the `mcp_settings`
-table (`sub_agent_access`), not in `settings`.
+`context_sliding_remove_percent` (30), `context_subagents` (true), `acp_agent` (`default`, or a custom
+agent name used by ACP sessions). MCP settings live in the `mcp_settings` table (`sub_agent_access`),
+not in `settings`.
 
 ---
 
@@ -1177,8 +1236,8 @@ table (`sub_agent_access`), not in `settings`.
 ### Automated
 
 ```bash
-npm test            # 158 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
-                    # src/composio/**, src/mcp/** and src/session/**
+npm test            # 166 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
+                    # src/composio/**, src/mcp/**, src/acp/** and src/session/**
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
 npm run build       # typecheck + UI build
@@ -1338,6 +1397,12 @@ colors, `cd` persistence, reattach scrollback, restart and interactive programs 
 `webui/src/pages/SubAgents.tsx`, the Sub-agents tab in `ChatSidePanel.tsx`, `Messages.tsx` (`subagent_run`
 Open row), and `lib/subAgentBus.ts`. Keep forbidden tools blocked, keep only the final text as the tool
 result, and keep background output at `.mistgram/sub-agent/output/<name>/<run-id>.md`.
+
+**Changing ACP** → `src/acp/*` (transport, handlers, session mapping, blocked tools), `bin/mistgram.js`,
+the `bin`/`files`/`tsx` entries in `package.json`, `/api/acp` + Settings → ACP, and the README section.
+Keep stdout protocol-only, keep `AgentRunSession` in sync with `src/agents/agent.ts`, keep the editor JSON
+a single `npx --yes mistgram` command, and verify with `npm test` plus a real editor or the stdio probe
+(`initialize` → `session/new` → `session/prompt`).
 
 **Shipping** → `npm run typecheck && npm test && (cd webui && npm run build)`, then
 `./stop.sh && ./start.sh` and walk the manual checklist in §10.

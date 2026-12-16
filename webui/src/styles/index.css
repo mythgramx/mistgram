@@ -88,3 +88,6 @@
 
 /* MCP servers */
 @import "./features/mcp.css";
+
+/* Agent Client Protocol */
+@import "./features/acp.css";

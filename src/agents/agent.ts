@@ -3,7 +3,8 @@ import { platform } from "node:os";
 import { executeTool, getTool, killSessionShells, toolSpecs, type ToolExecution } from "../tools/index.ts";
 import type { ToolContext } from "../tools/types.ts";
 import type { ChatMessage, ModelInfo, ProviderConfig } from "../providers/types.ts";
-import type { AgentSession } from "../session/session.ts";
+import type { QueuedMessage } from "../session/session.ts";
+import type { AgentEvent, Attachment, SessionStatus } from "../session/events.ts";
 import { newId } from "../util/ids.ts";
 import { createLogger } from "../util/logger.ts";
 import { streamWithDegradation } from "./stream.ts";
@@ -49,6 +50,35 @@ interface AccumulatedToolCall {
 }
 
 /**
+ * Everything the ReAct loop needs from a session. `AgentSession` is the app implementation;
+ * the ACP server supplies its own in-memory session so the same loop drives an editor chat.
+ */
+export interface AgentRunSession {
+  id: string;
+  title: string;
+  workspace: string;
+  conversation: ChatMessage[];
+  contextWindow: number | null;
+  contextTokens: number;
+  contextBeforeTokens: number;
+  contextBusy: boolean;
+  contextAction: "compaction" | "sliding" | null;
+  controller: AbortController;
+  running: boolean;
+  resetAbortController(): void;
+  takeQueued(): QueuedMessage | undefined;
+  pushUserMessage(text: string, attachments?: Attachment[]): string;
+  setTitle(title: string): void;
+  setStatus(status: SessionStatus): void;
+  clearQueue(): void;
+  emit(event: AgentEvent): void;
+  delta(kind: "text" | "reasoning", messageId: string, text: string): void;
+  toolProgress(toolCallId: string, stream: "stdout" | "stderr", chunk: string): void;
+  flushDeltas(): void;
+  addUsage(usage: { promptTokens: number; completionTokens: number; totalTokens: number }): void;
+}
+
+/**
  * ReAct agent. Thought → native tool call → observation → repeat, with no iteration cap.
  * Every token is streamed to the session the moment it arrives.
  */
@@ -57,7 +87,7 @@ export class Agent {
   private contextSettings: ContextSettings | null = null;
 
   constructor(
-    private session: AgentSession,
+    private session: AgentRunSession,
     private opts: AgentOptions,
   ) {}
 

@@ -26,6 +26,8 @@ import { workspaceRouter } from "./routes/workspace.ts";
 import { browserRouter } from "./routes/browser.ts";
 import { connectorsRouter } from "./routes/connectors.ts";
 import { mcpRouter } from "./routes/mcp.ts";
+import { acpRouter } from "./routes/acp.ts";
+import { syncAcpConfig } from "../acp/store.ts";
 import { handleTerminalSocket } from "./terminal.ts";
 import { ensureSkillsStore } from "../skills/index.ts";
 import { ensureArtifactsStore } from "../artifacts/index.ts";
@@ -104,6 +106,11 @@ async function main() {
   if (!(await repo.getSetting("reasoning_effort"))) {
     await repo.setSetting("reasoning_effort", "default");
   }
+  if (!(await repo.getSetting("acp_agent"))) {
+    await repo.setSetting("acp_agent", "default");
+  }
+  // Editors run `npx --yes mistgram` from any folder; the shared file points it back at this data.
+  await syncAcpConfig().catch((err) => log.warn(`ACP config not written: ${(err as Error).message}`));
 
   const app = express();
   app.disable("x-powered-by");
@@ -153,6 +160,7 @@ async function main() {
   app.use("/api/browser", browserRouter);
   app.use("/api/connectors", connectorsRouter);
   app.use("/api/mcp", mcpRouter);
+  app.use("/api/acp", acpRouter);
 
   const webuiDist = join(datadir.root, "webui", "dist");
   if (existsSync(join(webuiDist, "index.html"))) {

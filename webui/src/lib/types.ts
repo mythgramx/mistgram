@@ -694,3 +694,33 @@ export interface McpConnectState {
   status: "pending" | "connected" | "failed" | "timeout" | "needs_auth";
   message?: string;
 }
+
+export interface AcpAgentChoice {
+  name: string;
+  description: string;
+  custom: boolean;
+}
+
+export interface AcpOverview {
+  command: string;
+  editorConfigJson: string;
+  configFile: string;
+  config: {
+    root: string;
+    dataDir: string;
+    workspace: string;
+    agent: string | null;
+    providerId: string | null;
+    modelId: string | null;
+    updatedAt: number;
+  } | null;
+  root: string;
+  dataDir: string;
+  workspace: string;
+  agents: AcpAgentChoice[];
+  selectedAgent: string;
+  provider: { id: string; name: string; hasKey: boolean } | null;
+  model: { id: string; name: string; contextWindow: number | null } | null;
+  ready: boolean;
+  issue: string | null;
+}
