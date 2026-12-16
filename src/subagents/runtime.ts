@@ -3,6 +3,7 @@ import { subAgentManager } from "./manager.ts";
 import { getSubAgent, readSubAgentPrompt, subAgentOutputPath } from "./store.ts";
 import { allowedToolNames } from "./tools.ts";
 import { subAgentToolkitSlugs } from "../composio/catalog.ts";
+import { mcpSubAgentServerIds } from "../mcp/manager.ts";
 import type { SubAgentCallResult, SubAgentRuntime } from "./types.ts";
 
 export interface SubAgentRuntimeOptions {
@@ -61,6 +62,7 @@ export function createSubAgentRuntime(opts: SubAgentRuntimeOptions): SubAgentRun
         ? formatConversation(opts.getConversation())
         : "";
       const connectorToolkits = await subAgentToolkitSlugs().catch(() => []);
+      const mcpServers = [...(await mcpSubAgentServerIds().catch(() => new Set<string>()))];
 
       const results: SubAgentCallResult[] = [];
       const waiting: Promise<SubAgentCallResult>[] = [];
@@ -89,6 +91,7 @@ export function createSubAgentRuntime(opts: SubAgentRuntimeOptions): SubAgentRun
           context: entry.send_my_context ? context : "",
           allowedTools: allowedToolNames(agent.tools, opts.model.vision),
           connectorToolkits,
+          mcpServers,
         };
 
         if (!wait_for_output) {

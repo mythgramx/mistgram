@@ -1,5 +1,6 @@
 import { executeTool, getTool, killSessionShells, toolSpecs, type ToolExecution } from "../tools/index.ts";
 import { composioToolNames } from "../composio/tools.ts";
+import { mcpToolNames } from "../mcp/manager.ts";
 import type { ToolContext } from "../tools/types.ts";
 import type { ChatMessage, ModelInfo, ProviderConfig } from "../providers/types.ts";
 import { streamWithDegradation } from "../agents/stream.ts";
@@ -19,6 +20,8 @@ export interface SubAgentRunnerInput {
   allowedTools: string[];
   /** Connected Composio toolkits this sub-agent may use. */
   connectorToolkits?: string[];
+  /** MCP servers this sub-agent may use. */
+  mcpServers?: string[];
 }
 
 interface AccumulatedToolCall {
@@ -39,8 +42,10 @@ function buildUserMessage(task: string, context?: string): string {
 export async function runSubAgent(run: SubAgentRun, input: SubAgentRunnerInput): Promise<string> {
   const allowed = new Set(input.allowedTools);
   const connectorToolkits = new Set(input.connectorToolkits ?? []);
-  const specs = toolSpecs({ vision: input.model.vision }, allowed, connectorToolkits);
+  const mcpServers = new Set(input.mcpServers ?? []);
+  const specs = toolSpecs({ vision: input.model.vision }, allowed, connectorToolkits, mcpServers);
   for (const name of composioToolNames(connectorToolkits)) allowed.add(name);
+  for (const name of mcpToolNames(mcpServers)) allowed.add(name);
   const toolsTokens = Math.ceil(JSON.stringify(specs).length / 4);
   const contextSettings = await loadContextSettings().catch(() => null);
   if (!run.contextWindow && input.model.contextWindow) run.contextWindow = input.model.contextWindow;
@@ -191,7 +196,7 @@ export async function runSubAgent(run: SubAgentRun, input: SubAgentRunnerInput):
       run.emit({ type: "tool_call", messageId, toolCallId: call.id, name: call.name, args: call.args });
     }
 
-    const results = await executeCalls(run, input, calls, allowed);
+    const results = await executeCalls(run, input, calls, allowed, mcpServers);
     for (let i = 0; i < calls.length; i++) {
       const call = calls[i];
       const res = results[i].result;
@@ -222,6 +227,7 @@ async function executeCalls(
   input: SubAgentRunnerInput,
   calls: AccumulatedToolCall[],
   allowed: Set<string>,
+  mcpServers: Set<string>,
 ): Promise<ToolExecution[]> {
   const ctxFor = (call: AccumulatedToolCall): ToolContext => ({
     workspace: run.workspace,
@@ -235,6 +241,7 @@ async function executeCalls(
     },
     onProgress: (chunk, stream) => run.toolProgress(call.id, stream, chunk),
     emit: (event) => run.emit(event),
+    mcpServers,
   });
 
   const out: ToolExecution[] = [];

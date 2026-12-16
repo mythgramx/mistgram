@@ -167,4 +167,68 @@ CREATE TABLE IF NOT EXISTS context_events (
   ts INTEGER NOT NULL,
   PRIMARY KEY (run_id, seq)
 ) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS mcp_servers (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL,
+  url TEXT,
+  auth_type TEXT,
+  command TEXT,
+  args TEXT,
+  env TEXT,
+  cwd TEXT,
+  config_json TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  allow_sub_agents INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'disconnected',
+  status_message TEXT,
+  server_name TEXT,
+  server_version TEXT,
+  protocol_version TEXT,
+  instructions TEXT,
+  logo_url TEXT,
+  tool_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  connected_at INTEGER
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_mcp_servers_created ON mcp_servers(created_at ASC);
+
+CREATE TABLE IF NOT EXISTS mcp_tools (
+  server_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  exposed_name TEXT NOT NULL,
+  title TEXT,
+  description TEXT NOT NULL DEFAULT '',
+  input_schema TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (server_id, name)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS mcp_oauth (
+  server_id TEXT PRIMARY KEY,
+  authorization_server TEXT,
+  authorization_endpoint TEXT,
+  token_endpoint TEXT,
+  registration_endpoint TEXT,
+  client_id TEXT,
+  client_secret TEXT,
+  scope TEXT,
+  resource TEXT,
+  access_token TEXT,
+  refresh_token TEXT,
+  token_type TEXT,
+  expires_at INTEGER,
+  updated_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS mcp_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  sub_agent_access INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
 `;

@@ -115,6 +115,23 @@ copy/paste (`Ctrl/Cmd+Shift+C/V`), clear, restart and reconnect. The shell survi
 or switching tabs, and its output is replayed when you return. Idle sessions are reaped after 30
 minutes.
 
+### MCP servers
+
+Model Context Protocol servers add their tools to the agent. Open **MCP** in the left rail (or
+Settings → MCP) to add a server:
+
+- **Remote**: a URL such as `https://mcp.linear.app/mcp`, with OAuth (dynamic client registration,
+  PKCE and the authorization-code flow, opened in your browser) or no authentication. Streamable HTTP
+  and the older HTTP+SSE transport are both supported.
+- **Local**: a command such as `npx -y @modelcontextprotocol/server-filesystem /path`. Paste the JSON
+  from any `mcpServers` entry — `command`, `args`, `env`, `cwd` — and Mistgram spawns it over stdio.
+
+Discovered tools are exposed to the agent as `<server>__<tool>`, can be enabled per server, and are
+shared with sub-agents only when both the global switch (Settings → MCP) and the server's own
+**Allow sub-agents** toggle are on. The agent can also connect servers itself with
+`list_available_mcp_servers`, `connect_local_mcp_server` and `connect_remote_mcp`; a pending OAuth
+sign-in shows an **Authorize** card in the chat instead of hiding inside the tool timeline.
+
 ### Sessions
 
 - A new chat creates a 30-character session id (`[a-z0-9]`, `crypto.randomBytes`, no modulo bias) and
@@ -222,6 +239,12 @@ All tools require absolute paths and run locally on your machine.
 | `create_skill` | Save a completed skill directory into `.mistgram/skills` and register it |
 | `list_skills` | List saved skills with descriptions and absolute SKILL.md paths |
 | `shall_tool` | Run a shell command with live stdout/stderr streaming |
+| `list_available_mcp_servers` | List connected MCP servers, their status and enabled tools |
+| `connect_local_mcp_server` | Register a stdio MCP server from a pasted `mcpServers` JSON entry |
+| `connect_remote_mcp` | Register a remote MCP server over HTTP/SSE, running the OAuth flow when needed |
+
+Connected MCP servers add one tool per discovered capability (`<server>__<tool>`); connector apps
+managed by Composio add theirs the same way.
 
 Every tool has a test file that exercises the real filesystem — no mocks:
 

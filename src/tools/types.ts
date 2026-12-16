@@ -26,6 +26,8 @@ export interface ToolContext {
   toolCallId?: string;
   /** Emit a session event (attached files, interactive user-input requests). */
   emit?: (event: AgentEvent) => void;
+  /** MCP servers this agent may use; sub-agents get a restricted set. */
+  mcpServers?: Set<string> | null;
 }
 
 export interface ToolResult {

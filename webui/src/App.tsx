@@ -15,6 +15,7 @@ import { ArtifactsPage } from "./pages/Artifacts.tsx";
 import { SlidesPage } from "./pages/Slides.tsx";
 import { DesignsPage } from "./pages/Designs.tsx";
 import { ConnectorsPage } from "./pages/Connectors.tsx";
+import { McpPage } from "./pages/Mcp.tsx";
 import { SideBySide } from "./pages/SideBySide.tsx";
 
 function ChatRoute(props: Omit<React.ComponentProps<typeof Chat>, "id">) {
@@ -129,6 +130,7 @@ function Shell() {
         <Route path="/slides" element={<SlidesPage />} />
         <Route path="/designs" element={<DesignsPage />} />
         <Route path="/connectors" element={<ConnectorsPage />} />
+        <Route path="/mcp" element={<McpPage />} />
         <Route
           path="/side-by-side"
           element={

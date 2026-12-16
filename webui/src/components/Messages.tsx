@@ -15,6 +15,7 @@ import type {
   Artifact,
   AttachedFile,
   ConnectorConnectState,
+  McpConnectState,
   Design,
   MessageView,
   SlideProject,
@@ -68,6 +69,7 @@ import { ArtifactTypeIcon } from "./ArtifactPreview.tsx";
 import { AttachedFileCards } from "./AttachedFileCards.tsx";
 import { UserInputCard } from "./UserInputCard.tsx";
 import { ConnectorConnectCard } from "./ConnectorConnectCard.tsx";
+import { McpConnectCard } from "./McpConnectCard.tsx";
 
 function prettyArgs(args: string): string {
   try {
@@ -762,6 +764,27 @@ function connectorStates(messages: MessageView[]): ConnectorConnectState[] {
     }
   }
   return [...bySlug.values()];
+}
+
+function mcpStates(messages: MessageView[]): McpConnectState[] {
+  const byId = new Map<string, McpConnectState>();
+  for (const message of messages) {
+    for (const call of message.toolCalls ?? []) {
+      if (call.mcp?.id) byId.set(call.mcp.id, call.mcp);
+    }
+  }
+  return [...byId.values()];
+}
+
+function McpCards({ servers }: { servers: McpConnectState[] }) {
+  if (!servers.length) return null;
+  return (
+    <div className="mcp-connect-list" aria-label="MCP servers">
+      {servers.map((server) => (
+        <McpConnectCard key={server.id} server={server} />
+      ))}
+    </div>
+  );
 }
 
 function ConnectorCards({ connectors }: { connectors: ConnectorConnectState[] }) {
@@ -1608,6 +1631,7 @@ function AssistantTurn({
   const attachedFiles = attachedFilesForTurn(visible);
   const subAgentRuns = subAgentCalls(visible);
   const connectors = connectorStates(visible);
+  const mcps = mcpStates(visible);
   const urls = embeddedUrls(visible);
   const lastItem = items[items.length - 1];
   const activeGroup = active && lastItem?.blocks ? lastItem.key : null;
@@ -1690,6 +1714,7 @@ function AssistantTurn({
       <AttachedFileCards files={attachedFiles} sessionId={sessionId} onOpen={onOpenAttached} />
       <EmbedUrlCards urls={urls} onOpen={onOpenUrl} />
       <ConnectorCards connectors={connectors} />
+      <McpCards servers={mcps} />
       <SubAgentCards runs={subAgentRuns} onOpen={onOpenSubAgents} />
 
       {active && <Working />}

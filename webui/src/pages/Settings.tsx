@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, formatPrice, formatTokens } from "../lib/api.ts";
-import type { ConnectorsResponse, ContextMethod, ExportPayload, ModelInfo, ProviderSummary, Settings } from "../lib/types.ts";
+import type {
+  ConnectorsResponse,
+  ContextMethod,
+  ExportPayload,
+  McpResponse,
+  ModelInfo,
+  ProviderSummary,
+  Settings,
+} from "../lib/types.ts";
 import {
   ArrowLeft,
+  Blocks,
   Check,
   ChevronRight,
   Database,
@@ -611,7 +620,7 @@ export function SettingsPage({ onChanged }: Props) {
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [meta, setMeta] = useState<{ datadir: string; defaultWorkspace: string; platform: string } | null>(null);
-  const [tab, setTab] = useState<"models" | "preferences" | "context" | "connectors" | "data" | "about">("models");
+  const [tab, setTab] = useState<"models" | "preferences" | "context" | "connectors" | "mcp" | "data" | "about">("models");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: "", baseUrl: "", apiKey: "" });
@@ -656,6 +665,9 @@ export function SettingsPage({ onChanged }: Props) {
   const [connectorBusy, setConnectorBusy] = useState(false);
   const [connectorError, setConnectorError] = useState<string | null>(null);
   const [connectorNotice, setConnectorNotice] = useState<string | null>(null);
+  const [mcpData, setMcpData] = useState<McpResponse | null>(null);
+  const [mcpBusy, setMcpBusy] = useState(false);
+  const [mcpError, setMcpError] = useState<string | null>(null);
 
   const refreshSidebarWidths = () => {
     setSidebarWidths({
@@ -708,6 +720,15 @@ export function SettingsPage({ onChanged }: Props) {
     void reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (tab !== "mcp") return;
+    setMcpError(null);
+    api
+      .mcp()
+      .then((res) => setMcpData(res))
+      .catch((err) => setMcpError((err as Error).message));
+  }, [tab]);
 
   useEffect(() => {
     if (tab !== "connectors") return;
@@ -964,6 +985,13 @@ export function SettingsPage({ onChanged }: Props) {
             <span>Connectors</span>
             {connectorData?.connectedCount ? (
               <span className="settings-nav-count">{connectorData.connectedCount}</span>
+            ) : null}
+          </button>
+          <button className={`settings-nav-item${tab === "mcp" ? " active" : ""}`} onClick={() => setTab("mcp")}>
+            <Blocks size={17} />
+            <span>MCP</span>
+            {mcpData?.counts.connected ? (
+              <span className="settings-nav-count">{mcpData.counts.connected}</span>
             ) : null}
           </button>
           <button className={`settings-nav-item${tab === "data" ? " active" : ""}`} onClick={() => setTab("data")}>
@@ -1584,6 +1612,95 @@ export function SettingsPage({ onChanged }: Props) {
                   <div className="settings-form-actions">
                     <button className="btn" onClick={() => navigate("/connectors")}>
                       <ExternalLink size={14} /> Manage connectors
+                    </button>
+                  </div>
+                </div>
+              </section>
+            </>
+          )}
+
+          {tab === "mcp" && (
+            <>
+              <div className="settings-page-head">
+                <div>
+                  <h2>MCP servers</h2>
+                  <p>Model Context Protocol servers add tools to the agent. Manage them on the MCP page.</p>
+                </div>
+              </div>
+
+              {mcpError && <div className="connector-error">{mcpError}</div>}
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Sub-agent access</h3>
+                    <p>
+                      Allow sub-agents to use connected MCP servers. Each server also needs its own
+                      “Allow sub-agents” toggle in its settings.
+                    </p>
+                  </div>
+                </div>
+                <div className="settings-card-body">
+                  <label className="context-toggle">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(mcpData?.settings.subAgentAccess)}
+                      onChange={async (event) => {
+                        const value = event.target.checked;
+                        setMcpBusy(true);
+                        try {
+                          await api.saveMcpSettings({ subAgentAccess: value });
+                          setMcpData((prev) => (prev ? { ...prev, settings: { ...prev.settings, subAgentAccess: value } } : prev));
+                        } catch (err) {
+                          setMcpError((err as Error).message);
+                        } finally {
+                          setMcpBusy(false);
+                        }
+                      }}
+                      disabled={mcpBusy || !mcpData}
+                    />
+                    <span>
+                      <strong>Allow sub-agents to use connected MCP servers</strong>
+                      <span>
+                        Connecting and managing servers stays restricted to the main agent. Connected tools are
+                        shared read/write.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              </section>
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Servers</h3>
+                    <p>
+                      {mcpData
+                        ? `${mcpData.counts.connected} of ${mcpData.counts.total} connected · ${mcpData.counts.tools} tools, ${mcpData.counts.enabledTools} enabled`
+                        : "Loading…"}
+                    </p>
+                  </div>
+                </div>
+                <div className="settings-card-body">
+                  {mcpData?.servers.length ? (
+                    <ul className="mcp-settings-list">
+                      {mcpData.servers.map((server) => (
+                        <li key={server.id}>
+                          <span className={`mcp-status-dot ${server.status === "connected" ? "ok" : server.status === "error" ? "bad" : "idle"}`} />
+                          <span className="mcp-settings-name">{server.name}</span>
+                          <span className="mcp-settings-meta">
+                            {server.kind === "remote" ? "Remote" : "Local"} · {server.enabledToolCount}/
+                            {server.tools.length} tools
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mcp-muted">No MCP servers connected yet.</p>
+                  )}
+                  <div className="settings-form-actions">
+                    <button className="btn" onClick={() => navigate("/mcp")}>
+                      <ExternalLink size={14} /> Manage MCP servers
                     </button>
                   </div>
                 </div>

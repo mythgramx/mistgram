@@ -184,6 +184,14 @@ export type AgentEvent =
       connectedAccountId?: string | null;
       message?: string;
     }
+  | {
+      type: "mcp_connect";
+      toolCallId: string;
+      server: { id: string; name: string; kind: "remote" | "local"; logo?: string | null; url?: string | null };
+      url?: string | null;
+      status: "pending" | "connected" | "failed" | "timeout" | "needs_auth";
+      message?: string;
+    }
   | { type: "error"; message: string }
   | { type: "title"; title: string };
 
@@ -217,6 +225,16 @@ export interface ConnectorConnectState {
   message?: string;
 }
 
+export interface McpConnectState {
+  id: string;
+  name: string;
+  kind: "remote" | "local";
+  logo?: string | null;
+  url?: string | null;
+  status: "pending" | "connected" | "failed" | "timeout" | "needs_auth";
+  message?: string;
+}
+
 export interface ToolCallView {
   id: string;
   name: string;
@@ -229,6 +247,7 @@ export interface ToolCallView {
   attachedFiles?: AttachedFileRecord[];
   userInput?: UserInputState;
   connector?: ConnectorConnectState;
+  mcp?: McpConnectState;
 }
 
 export interface MessageView {
@@ -471,6 +490,21 @@ export function materialize(events: { seq: number; type: string; data: string; t
             url: payload.url ?? view.connector?.url ?? null,
             status: payload.status,
             connectedAccountId: payload.connectedAccountId ?? null,
+            message: payload.message,
+          };
+        }
+        break;
+      }
+      case "mcp_connect": {
+        const view = toolIndex.get(payload.toolCallId);
+        if (view) {
+          view.mcp = {
+            id: payload.server?.id ?? "",
+            name: payload.server?.name ?? "",
+            kind: payload.server?.kind === "local" ? "local" : "remote",
+            logo: payload.server?.logo ?? null,
+            url: payload.url ?? view.mcp?.url ?? null,
+            status: payload.status,
             message: payload.message,
           };
         }

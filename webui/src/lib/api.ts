@@ -6,6 +6,10 @@ import type {
   Attachment,
   ContextRunSummary,
   ConnectorAuthResponse,
+  McpConnectResult,
+  McpResponse,
+  McpServer,
+  McpTool,
   ConnectorConnectResponse,
   ConnectorsResponse,
   ConnectorStatusResponse,
@@ -294,6 +298,54 @@ export const api = {
     request<ConnectorStatusResponse>(`/connectors/${encodeURIComponent(slug)}/status`),
   disconnectConnector: (slug: string) =>
     request<ConnectorStatusResponse>(`/connectors/${encodeURIComponent(slug)}/disconnect`, { method: "POST" }),
+  mcp: () => request<McpResponse>("/mcp"),
+  createMcpServer: (body: {
+    kind: "remote" | "local";
+    name: string;
+    description: string;
+    url?: string;
+    authType?: "no_auth" | "oauth";
+    mcpConfig?: unknown;
+  }) => request<McpConnectResult>("/mcp", { method: "POST", body: JSON.stringify(body) }),
+  updateMcpServer: (
+    id: string,
+    body: {
+      name?: string;
+      description?: string;
+      url?: string;
+      authType?: "no_auth" | "oauth";
+      mcpConfig?: unknown;
+      enabled?: boolean;
+      allowSubAgents?: boolean;
+    },
+  ) => request<{ server: McpServer }>(`/mcp/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteMcpServer: (id: string) =>
+    request<{ deleted: boolean }>(`/mcp/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  connectMcpServer: (id: string) =>
+    request<McpConnectResult>(`/mcp/${encodeURIComponent(id)}/connect`, { method: "POST" }),
+  disconnectMcpServer: (id: string) =>
+    request<{ server: McpServer }>(`/mcp/${encodeURIComponent(id)}/disconnect`, { method: "POST" }),
+  refreshMcpServer: (id: string) =>
+    request<{ server: McpServer }>(`/mcp/${encodeURIComponent(id)}/refresh`, { method: "POST" }),
+  mcpStatus: (id: string) =>
+    request<{
+      id: string;
+      status: string;
+      statusMessage: string | null;
+      connected: boolean;
+      toolCount: number;
+      enabledToolCount: number;
+    }>(`/mcp/${encodeURIComponent(id)}/status`),
+  setMcpToolEnabled: (id: string, tool: string, enabled: boolean) =>
+    request<{ tool: McpTool; server: McpServer }>(
+      `/mcp/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}`,
+      { method: "PATCH", body: JSON.stringify({ enabled }) },
+    ),
+  saveMcpSettings: (body: { subAgentAccess: boolean }) =>
+    request<{ settings: { subAgentAccess: boolean; updatedAt: number } }>("/mcp/settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
   updateConnector: (slug: string, body: { allowSubAgents?: boolean; enabled?: boolean }) =>
     request<{ slug: string; config: { allowSubAgents: boolean; enabled: boolean } }>(
       `/connectors/${encodeURIComponent(slug)}`,

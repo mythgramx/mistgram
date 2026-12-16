@@ -35,11 +35,15 @@ import { todoWriteTool } from "./todo_write/tool.ts";
 import { submitPlanTool } from "./submit_plan/tool.ts";
 import { listAvailableConnectorsTool } from "./list_available_application_connectors/tool.ts";
 import { connectApplicationsConnectorsTool } from "./connect_applications_connectors/tool.ts";
+import { listAvailableMcpServersTool } from "./list_available_mcp_servers/tool.ts";
+import { connectLocalMcpServerTool } from "./connect_local_mcp_server/tool.ts";
+import { connectRemoteMcpTool } from "./connect_remote_mcp/tool.ts";
 import {
   composioToolSpecs,
   executeRegisteredComposioTool,
   isComposioTool,
 } from "../composio/tools.ts";
+import { executeMcpTool, isMcpTool, mcpToolSpecs } from "../mcp/manager.ts";
 
 export const ALL_TOOLS: ToolDef[] = [
   fileWrite,
@@ -76,6 +80,9 @@ export const ALL_TOOLS: ToolDef[] = [
   submitPlanTool,
   listAvailableConnectorsTool,
   connectApplicationsConnectorsTool,
+  listAvailableMcpServersTool,
+  connectLocalMcpServerTool,
+  connectRemoteMcpTool,
 ] as ToolDef[];
 
 const byName = new Map(ALL_TOOLS.map((t) => [t.name, t]));
@@ -95,6 +102,7 @@ export function toolSpecs(
   model: { vision?: boolean | null },
   allowed?: Iterable<string>,
   connectorToolkits?: Set<string> | null,
+  mcpServers?: Set<string> | null,
 ): ToolSpec[] {
   const allow = allowed ? new Set(allowed) : null;
   const base = ALL_TOOLS.filter((t) => (t.name === "read_image" ? model.vision !== false : true))
@@ -111,7 +119,9 @@ export function toolSpecs(
   const connectorSpecs = composioToolSpecs(connectorToolkits).filter(
     (spec) => !seen.has(spec.function.name),
   );
-  return [...base, ...connectorSpecs];
+  for (const spec of connectorSpecs) seen.add(spec.function.name);
+  const mcpSpecs = mcpToolSpecs(mcpServers).filter((spec) => !seen.has(spec.function.name));
+  return [...base, ...connectorSpecs, ...mcpSpecs];
 }
 
 export interface ToolExecution {
@@ -125,7 +135,7 @@ export interface ToolExecution {
 export async function executeTool(name: string, callId: string, rawArgs: string, ctx: ToolContext): Promise<ToolExecution> {
   const tool = byName.get(name);
   const started = Date.now();
-  if (!tool && !isComposioTool(name)) {
+  if (!tool && !isComposioTool(name) && !isMcpTool(name)) {
     return {
       name,
       callId,
@@ -145,6 +155,30 @@ export async function executeTool(name: string, callId: string, rawArgs: string,
       result: { output: `Invalid JSON arguments for ${name}: ${(err as Error).message}`, isError: true },
       durationMs: Date.now() - started,
     };
+  }
+  if (!tool && isMcpTool(name)) {
+    try {
+      const output = await executeMcpTool(name, args as Record<string, unknown>, {
+        signal: ctx.signal,
+        onImages: ctx.onImages,
+        allowedServers: ctx.mcpServers ?? null,
+      });
+      return {
+        name,
+        callId,
+        args: args as Record<string, unknown>,
+        result: { output },
+        durationMs: Date.now() - started,
+      };
+    } catch (err) {
+      return {
+        name,
+        callId,
+        args: args as Record<string, unknown>,
+        result: { output: `${name} failed: ${(err as Error).message}`, isError: true },
+        durationMs: Date.now() - started,
+      };
+    }
   }
   if (!tool) {
     try {

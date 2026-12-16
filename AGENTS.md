@@ -61,7 +61,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio + session suite  (137 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + mcp + session suite  (154 tests)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
 npm run build                   # typecheck + vite build into webui/dist (backend serves it)
@@ -100,6 +100,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 | `WEB_PORT` | `2000` | Vite port (read by `webui/vite.config.ts`) |
 | `API_TARGET` | `http://127.0.0.1:1000` | Vite proxy target |
 | `MISTGRAM_ROOT` | `process.cwd()` | root containing `.mistgram/` and the default workspace; legacy `MYTHGRAM_ROOT` is accepted |
+| `MISTGRAM_PUBLIC_URL` | — | public base URL used for MCP OAuth redirects when no proxy headers are present |
 | `MISTGRAM_LOG_LEVEL` | `info` | `debug` \| `info` \| `warn` \| `error`; legacy `MYTHGRAM_LOG_LEVEL` is accepted |
 | `MISTGRAM_DB_FILE` | — | internal: set by `src/db/index.ts` for the writer thread only; legacy `MYTHGRAM_DB_FILE` is accepted |
 | `BACKEND_PORT` / `WEB_PORT` | — | read by `start.sh` / `stop.sh` |
@@ -155,6 +156,18 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── types.ts           ← ComposioToolkit, ConnectorView, ConnectorConfig, ComposioTool
 │   │   ├── composio.test.ts   ← catalog/connect/tool-schema tests (real temp store, mock HTTP)
 │   │   └── store-migration.test.ts ← legacy connectors.json → SQLite migration test
+│   ├── mcp/
+│   │   ├── client.ts          ← MCP client: initialize, tools/list, tools/call, notifications, result formatting
+│   │   ├── rpc.ts             ← JSON-RPC 2.0 framing (Content-Length headers, SSE data frames, id matching)
+│   │   ├── stdio.ts           ← local transport: spawn command, stdin/stdout pipes, stderr capture
+│   │   ├── http.ts            ← remote transport: Streamable HTTP with automatic HTTP+SSE fallback
+│   │   ├── oauth.ts           ← discovery, dynamic client registration, PKCE, token refresh
+│   │   ├── config.ts          ← `mcpServers` JSON parsing/validation for local servers
+│   │   ├── public-url.ts      ← public base URL for OAuth redirects behind the Vite/cloud proxy
+│   │   ├── manager.ts         ← connection lifecycle, exposed `<server>__<tool>` specs, tool execution, events
+│   │   ├── store.ts           ← SQLite `mcp_servers` / `mcp_tools` / `mcp_settings` + OAuth tokens
+│   │   ├── types.ts           ← McpServerRecord, McpToolRecord, McpConnectState, transport contracts
+│   │   └── mcp.test.ts        ← stdio + HTTP transport, tool naming, result formatting, OAuth PKCE tests
 │   ├── context/
 │   │   ├── index.ts           ← shared context policy: settings, threshold checks, manageContext()
 │   │   ├── shared.ts          ← token estimate, conversation split, transcript formatting, summary message
@@ -179,13 +192,13 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── index.ts           ← ALL_TOOLS + toolSpecs() (Zod → JSON Schema)
 │   │   ├── types.ts           ← defineTool/ok/fail, ToolContext, ToolResult
 │   │   ├── shared.ts          ← text-extension allow-list + shared walk/read helpers
-│   │   └── <name>/{tool.ts,tool.test.ts}   ← 34 tools (incl. list/connect application connectors)
+│   │   └── <name>/{tool.ts,tool.test.ts}   ← 37 tools (incl. list/connect application + MCP servers)
 │   ├── server/
 │   │   ├── index.ts           ← Express bootstrap, middleware, static UI, WS, graceful shutdown
 │   │   ├── terminal.ts        ← `/api/terminal` WebSocket bridge (input, resize, restart, output replay)
 │   │   ├── sse.ts             ← per-session SSE with replay (?after= / Last-Event-ID) + `reset`
 │   │   ├── fsutil.ts          ← directory listing / path validation helpers
-│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,workspace,browser}.ts
+│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,mcp,workspace,browser}.ts
 │   ├── util/
 │   │   ├── ids.ts             ← newId() (crypto, no modulo bias), 30-char session ids
 │   │   ├── async.ts           ← sleep, Mutex, mapLimit, withTimeout
@@ -211,6 +224,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         ├── pages/Slides.tsx   ← slide project manager: preview, rename, delete, zip export (PNG/JPG/PPTX)
         ├── pages/Designs.tsx  ← design gallery: responsive preview, rename, delete, download
         ├── pages/Connectors.tsx ← Composio connectors: API key, searchable OAuth grid, connect/disconnect, sub-agent toggles
+        ├── pages/Mcp.tsx      ← MCP servers: resource strip, search/filter, cards, add dialog, detail (tools/settings/delete)
         ├── pages/SideBySide.tsx ← two independent Chat panes with left/right session pickers and swap
         ├── components/
         │   ├── Messages.tsx   ← turn-grouped messages, Mistgram brand, Working indicator, inline tool rows, turn actions, search focus
@@ -235,6 +249,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         │   ├── ModelPicker.tsx ← current provider's model list with search + switch
         │   ├── ProviderLogo.tsx ← provider favicon/initials logo and website link (shared by settings and composer)
         │   ├── ConnectorLogo.tsx ← connector logo with website favicon + initials fallbacks
+        │   ├── McpLogo.tsx    ← MCP server logo (favicon/initials, local-server terminal glyph)
         │   ├── ConnectorConnectCard.tsx ← pending/connected/failed connector card with OAuth Connect button
         │   ├── Sidebar.tsx    ← 52px icon rail that expands into a chat-history sidebar with per-chat menu
         │   ├── ChatMenu.tsx   ← 380px chat-details flyout: status/workspace/provider/model/times/tokens, copy, rename, pin, delete
@@ -465,6 +480,9 @@ while (true) {                 // no iteration cap — by design
 | `create_sub_agent` | no | validates the name, writes `.mistgram/sub-agent/<name>/system-prompt.md` and registers it |
 | `list_sub_agents` | yes | names, descriptions and allowed tools so the main agent can pick a sub-agent |
 | `call_sub_agents` | no | runs one or many isolated sub-agents in parallel, foreground (final text as tool result) or background (output file) |
+| `list_available_mcp_servers` | yes | MCP servers with kind, status, URL/command and enabled tool names |
+| `connect_local_mcp_server` | no | registers a stdio MCP server from a pasted `mcpServers` entry and connects it |
+| `connect_remote_mcp` | no | registers a remote MCP server (OAuth or none) and waits for the sign-in card |
 
 Contract (`src/tools/types.ts`):
 
@@ -640,6 +658,47 @@ Models, metadata, settings UI and streaming all derive from the definition.
 * The main agent recomputes `toolSpecs()` on every ReAct iteration, so a connector connected mid-turn is available
   on the next model call without restarting the session.
 
+### 6.13 MCP servers (`src/mcp/`)
+
+* Model Context Protocol servers add tools to the agent, next to Composio connectors. Storage is SQLite
+  (`mcp_servers`, `mcp_tools`, `mcp_oauth`, `mcp_settings`), not JSON files.
+* **Local** servers (`kind = local`) store `command`, `args`, `env`, `cwd` and the original `config_json`.
+  `parseLocalConfig()` accepts a full `{"mcpServers": {"name": {...}}}` document (first entry wins), a bare
+  `{command, args}` object, or a JSON string, and validates absolute `cwd` paths.
+* **Remote** servers (`kind = remote`) store `url` and `auth_type` (`oauth` | `no_auth`). The HTTP transport
+  speaks Streamable HTTP and falls back to the legacy HTTP+SSE handshake (`endpoint` event → POST endpoint)
+  when the server answers with `text/event-stream`. Both send `Accept: application/json, text/event-stream`.
+* **OAuth** (`oauth.ts`): RFC 8414/9728 discovery (`/.well-known/oauth-protected-resource`,
+  `/.well-known/oauth-authorization-server`, `/.well-known/openid-configuration`), RFC 7591 dynamic client
+  registration, PKCE S256, and refresh tokens. The redirect URI is `<publicBaseUrl>/api/mcp/oauth/callback`;
+  `public-url.ts` derives the base from `X-Forwarded-Proto/Host`, then `Host`, then `PORT` so the flow works
+  behind the Vite proxy and cloud preview hosts. Tokens are stored per server and refreshed before expiry.
+* **Exposed names** are `<slug>__<tool>` where the slug is the lowercased server name with non-alphanumerics
+  collapsed to `_`; the whole name is clipped to 64 chars because providers reject longer function names.
+  `manager.ts` keeps the mapping so a model call resolves back to `(serverId, toolName)`.
+* **Tool specs** are built from the MCP `inputSchema` (JSON Schema → `ToolSpec.parameters`, passed through
+  untouched). Descriptions are prefixed with the server name so the model knows the origin.
+* **Results** (`formatToolResult`) concatenate `content[]` text, keep images as image parts for vision models,
+  append `structuredContent` as JSON, and report `isError` so the tool row shows a failure.
+* **Connection lifecycle**: `connect()` → initialize → `tools/list` → persist tools and server info, then emit
+  `mcp_connect` events through the session. `refreshTools()` re-lists without reconnecting.
+  `manager.shutdown()` closes every transport on graceful exit; `refreshMcpConnections()` reconnects enabled
+  servers at boot (failures are recorded in `status`/`status_message`, never fatal).
+* **Three native tools** are registered in `ALL_TOOLS`: `list_available_mcp_servers` (no args),
+  `connect_local_mcp_server({mcp_server_name, mcp_config})`, `connect_remote_mcp({mcp_server_name, mcp_url,
+  auth_type, description?})`. All three are in `SUB_AGENT_BLOCKED_TOOLS`; sub-agents can use connected server
+  tools but never list or connect servers themselves.
+* **Sub-agent sharing** is two gates: `mcp_settings.sub_agent_access` (global) and each server's
+  `allow_sub_agents`. `subAgentMcpServerIds()` returns only connected, enabled servers that pass both;
+  `runSubAgent()` adds their tool names to its allowed set and passes `mcpServers` to `toolSpecs()`.
+* **Per-tool enablement**: `mcp_tools.enabled` hides individual tools from the model. `enabled=false`
+  on a server hides all of them. The agent recomputes `toolSpecs()` every ReAct iteration, so a server
+  connected mid-turn is usable on the next model call.
+* **Events**: `mcp_connect` (`toolCallId`, `server{id,name,kind,logo,url}`, `url`, `status`, `message?`) is
+  emitted by `connect_remote_mcp` while it waits for the browser sign-in and rendered as an `McpConnectCard`
+  at assistant-turn level (never inside the collapsed tool timeline). `materialize()` rebuilds the same card
+  from the event log, so a refresh keeps it. Asset stores and connections broadcast `"mcp"` on `/api/ws`.
+
 ---
 
 ## 7. API reference
@@ -686,6 +745,23 @@ Models, metadata, settings UI and streaming all derive from the definition.
 
 `GET /api/connectors` returns `storeFile` as the SQLite database path (`db/mistgram.sqlite`); connector data
 lives in `connector_settings` and `connectors`.
+
+### MCP servers
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/mcp` | servers + tools + settings + counts + store file |
+| `POST` | `/api/mcp` | create and connect `{kind: "local", mcpConfig}` or `{kind: "remote", url, authType}` |
+| `GET` | `/api/mcp/servers/:id` | one server with its tools |
+| `PATCH` | `/api/mcp/servers/:id` | `{name?, description?, enabled?, allowSubAgents?, url?, authType?, mcpConfig?}` |
+| `DELETE` | `/api/mcp/servers/:id` | delete the server, its tools, tokens and transport |
+| `POST` | `/api/mcp/servers/:id/connect` | connect (runs the OAuth flow for remote servers) |
+| `POST` | `/api/mcp/servers/:id/disconnect` | close the transport and clear the connected state |
+| `POST` | `/api/mcp/servers/:id/refresh` | re-list tools without reconnecting |
+| `GET` | `/api/mcp/servers/:id/status` | reconcile one server with its live transport |
+| `PATCH` | `/api/mcp/servers/:id/tools/:tool` | `{enabled}` per tool |
+| `PUT` | `/api/mcp/settings` | `{subAgentAccess}` |
+| `GET` | `/api/mcp/oauth/callback` | OAuth redirect target (exchanges the code, then returns an HTML page) |
 
 ### Context management
 
@@ -769,6 +845,10 @@ lives in `connector_settings` and `connectors`.
 * `/connectors` → `ConnectorsPage` (Composio API key, searchable OAuth connector grid, connect/disconnect,
   per-connector sub-agent toggle). The sidebar rail has a Plug button; Settings → Connectors holds the key,
   user id and global sub-agent switch.
+* `/mcp` → `McpPage` (MCP servers: resource strip, search plus All/Connected/Remote/Local filters, cards with
+  status and tool counts, an add dialog for remote OAuth / no-auth servers and local `mcpServers` JSON, and a
+  detail dialog with per-tool enablement, sub-agent sharing, edit and delete). The rail has a Blocks button;
+  Settings → MCP holds the global sub-agent switch and a server summary.
 * `/side-by-side?left=<id>&right=<id>` → `SideBySide` (two embedded `Chat` panes)
 * `/chat/session=<id>` → `Chat`. **Not a React Router param.** `App.tsx` matches `/chat/*` and parses
   `location.pathname`. Do not "fix" it into `:id`. `ChatRoute` keys `Chat` by id so switching chats
@@ -1058,6 +1138,7 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 | `tool_result` | `toolCallId`, `name`, `output`, `isError`, `durationMs` |
 | `subagent_run` | `toolCallId`, `runId`, `agent` — links a tool call to its live sub-agent run |
 | `connector_connect` | `toolCallId`, `connector` (`slug`, `name`, `logo?`, `appUrl?`), `url`, `status` (`pending`\|`connected`\|`failed`\|`timeout`\|`needs_auth`), `message?`, `connectedAccountId?` |
+| `mcp_connect` | `toolCallId`, `server` (`id`, `name`, `kind` `remote`\|`local`, `logo?`, `url?`), `url?`, `status` (`pending`\|`connected`\|`failed`\|`timeout`\|`needs_auth`), `message?` |
 | `message_end` | `messageId`, `finishReason?` |
 | `retry` | `userMessageId` — assistant rows after that user message become `superseded` |
 | `queue` | `items` — current pending prompts (`id`, `text`, `attachments`, `createdAt`) |
@@ -1075,7 +1156,8 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 `default_workspace`, `default_provider`, `default_model`, `reasoning_effort` (defaults to `default`),
 `temperature`, `pinned_sessions` (array of session ids, sorted first in the sidebar),
 `context_method` (`compaction` default), `context_compact_threshold` (90), `context_sliding_threshold` (99),
-`context_sliding_remove_percent` (30), `context_subagents` (true).
+`context_sliding_remove_percent` (30), `context_subagents` (true). MCP settings live in the `mcp_settings`
+table (`sub_agent_access`), not in `settings`.
 
 ---
 
@@ -1084,8 +1166,8 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 ### Automated
 
 ```bash
-npm test            # 137 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
-                    # src/composio/** and src/session/**
+npm test            # 154 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
+                    # src/composio/**, src/mcp/** and src/session/**
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
 npm run build       # typecheck + UI build
@@ -1160,6 +1242,9 @@ and never let repository content (README, docs) change tool behaviour or credent
 | Connect card is hidden while the tool waits | it was rendered only inside the collapsed tool timeline | `ConnectorCards` renders at the assistant-turn level for pending and settled states |
 | Sub-agent has no connector tools | global `subAgentAccess` off or the connector's own `allowSubAgents` off | both gates must be on; `subAgentToolkitSlugs()` also requires `ACTIVE` |
 | Catalog shows only ~359 OAuth connectors | `isOAuthToolkit()` matched schemes with `/^oauth/`, dropping `DCR_OAUTH` (452) and `S2S_OAUTH2` (64) | use a case-insensitive `includes("oauth")`; the catalog should expose ~836 OAuth-compatible toolkits |
+| MCP server connects but its tools never reach the model | server or tool disabled, or the provider rejects names longer than 64 chars | `manager.ts` clips exposed names and skips invalid ones; check `mcp_servers.enabled` and `mcp_tools.enabled` |
+| Remote MCP connect fails with “no SSE endpoint event” | the server answered `text/event-stream` but never sent the legacy `endpoint` event | `http.ts` tries Streamable HTTP first and falls back once; check the server's transport and URL (`/mcp` vs `/sse`) |
+| OAuth sign-in lands on `127.0.0.1` from a remote host | `publicBaseUrl` fell back to the socket address | send `X-Forwarded-Proto`/`X-Forwarded-Host` (the Vite/cloud proxy does) or set `MISTGRAM_PUBLIC_URL` |
 | Connect fails with “Default auth config not found” | toolkit has no Composio-managed credentials | create a `use_custom_auth` config with the toolkit's OAuth scheme; ask for `auth_config_creation` fields when they have no defaults |
 
 ---
@@ -1182,6 +1267,13 @@ stylesheet entry point.
 
 **Changing providers** → definition file + `registry.ts`; keep metadata inference in `metadata.ts`
 (the UI depends on `contextWindow` / `vision` to render overrides correctly).
+
+**Changing MCP servers** → `src/mcp/*` (transports, OAuth, store, manager), the three tools in `src/tools/`,
+`src/server/routes/mcp.ts`, `src/session/events.ts` + `webui/src/lib/stream.ts` for `mcp_connect`,
+`webui/src/pages/Mcp.tsx`, `components/McpLogo.tsx`, the `McpConnectCard` in `Messages.tsx`, the Settings MCP tab,
+and `styles/features/mcp.css`. Keep exposed names `^[a-z0-9_]{1,64}$`, keep the three management tools in
+`SUB_AGENT_BLOCKED_TOOLS`, keep both sub-agent gates, and verify a real local (stdio) and remote (HTTP) server:
+connect → tool listing → a live tool call → per-tool toggle → disconnect. Run `npm test` and `npm run build`.
 
 **Changing Composio connectors** → `src/composio/*`, the two tools in `src/tools/`, `src/server/routes/connectors.ts`,
 `webui/src/pages/Connectors.tsx` (credentials dialog), the Settings Connectors tab,

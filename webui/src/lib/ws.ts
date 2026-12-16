@@ -7,7 +7,8 @@ export interface GlobalWsEvent {
     | "session_deleted"
     | "assets"
     | "subagent_run"
-    | "context_run";
+    | "context_run"
+    | "mcp";
   sessionId?: string;
   status?: string;
   title?: string;

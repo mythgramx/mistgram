@@ -135,6 +135,7 @@ export interface ToolCallView {
   attachedFiles?: AttachedFile[];
   userInput?: UserInputState;
   connector?: ConnectorConnectState;
+  mcp?: McpConnectState;
 }
 
 export interface MessageView {
@@ -614,4 +615,82 @@ export interface ConnectorStatusResponse {
   connected: boolean;
   status: string | null;
   connectedAccountId: string | null;
+}
+
+// ---- MCP -----------------------------------------------------------------
+
+export type McpServerKind = "remote" | "local";
+export type McpAuthType = "no_auth" | "oauth";
+export type McpStatus = "disconnected" | "connecting" | "connected" | "error" | "needs_auth";
+
+export interface McpTool {
+  serverId: string;
+  name: string;
+  exposedName: string;
+  title: string | null;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  enabled: boolean;
+  updatedAt: number;
+}
+
+export interface McpServer {
+  id: string;
+  name: string;
+  description: string;
+  kind: McpServerKind;
+  url: string | null;
+  authType: McpAuthType | null;
+  command: string | null;
+  args: string[];
+  env: Record<string, string>;
+  cwd: string | null;
+  configJson: string | null;
+  enabled: boolean;
+  allowSubAgents: boolean;
+  status: McpStatus;
+  statusMessage: string | null;
+  serverName: string | null;
+  serverVersion: string | null;
+  protocolVersion: string | null;
+  instructions: string | null;
+  logoUrl: string | null;
+  toolCount: number;
+  createdAt: number;
+  updatedAt: number;
+  connectedAt: number | null;
+  tools: McpTool[];
+  enabledToolCount: number;
+}
+
+export interface McpResponse {
+  servers: McpServer[];
+  settings: { subAgentAccess: boolean; updatedAt: number };
+  counts: {
+    total: number;
+    connected: number;
+    remote: number;
+    local: number;
+    tools: number;
+    enabledTools: number;
+  };
+  storeFile: string;
+}
+
+export interface McpConnectResult {
+  server: McpServer | null;
+  connected: boolean;
+  needsAuth: boolean;
+  authUrl: string | null;
+  error: string | null;
+}
+
+export interface McpConnectState {
+  id: string;
+  name: string;
+  kind: McpServerKind;
+  logo?: string | null;
+  url?: string | null;
+  status: "pending" | "connected" | "failed" | "timeout" | "needs_auth";
+  message?: string;
 }

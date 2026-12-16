@@ -391,6 +391,21 @@ export class SessionStream {
         this.updateTool(call);
         break;
       }
+      case "mcp_connect": {
+        const call = this.tools.get(payload.toolCallId);
+        if (!call) break;
+        call.mcp = {
+          id: payload.server?.id ?? "",
+          name: payload.server?.name ?? "",
+          kind: payload.server?.kind === "local" ? "local" : "remote",
+          logo: payload.server?.logo ?? null,
+          url: payload.url ?? call.mcp?.url ?? null,
+          status: payload.status,
+          message: payload.message,
+        };
+        this.updateTool(call);
+        break;
+      }
       case "connector_connect": {
         const call = this.tools.get(payload.toolCallId);
         if (!call) break;

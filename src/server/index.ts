@@ -25,6 +25,7 @@ import { contextRouter } from "./routes/context.ts";
 import { workspaceRouter } from "./routes/workspace.ts";
 import { browserRouter } from "./routes/browser.ts";
 import { connectorsRouter } from "./routes/connectors.ts";
+import { mcpRouter } from "./routes/mcp.ts";
 import { handleTerminalSocket } from "./terminal.ts";
 import { ensureSkillsStore } from "../skills/index.ts";
 import { ensureArtifactsStore } from "../artifacts/index.ts";
@@ -34,6 +35,8 @@ import { ensureDesignsStore } from "../designs/index.ts";
 import { ensureSubAgentStore } from "../subagents/store.ts";
 import { ensureCustomAgentStore } from "../customagents/store.ts";
 import { ensureConnectorsStore } from "../composio/store.ts";
+import { ensureSettings as ensureMcpSettings } from "../mcp/store.ts";
+import { refreshAllConnections as refreshMcpConnections, shutdownMcp } from "../mcp/manager.ts";
 import { refreshConnectedToolkits } from "../composio/tools.ts";
 import { subAgentManager } from "../subagents/manager.ts";
 import { contextRunManager } from "../context/compact/manager.ts";
@@ -87,10 +90,12 @@ async function main() {
   await ensureCustomAgentStore();
   const info = await db.init();
   await ensureConnectorsStore();
+  await ensureMcpSettings();
   await manager.init();
   await subAgentManager.init();
   await contextRunManager.init();
   await refreshConnectedToolkits().catch((err) => log.warn(`connector tools not loaded: ${(err as Error).message}`));
+  void refreshMcpConnections().catch((err) => log.warn(`MCP servers not connected: ${(err as Error).message}`));
 
   if (!(await repo.getSetting("default_workspace"))) {
     await repo.setSetting("default_workspace", datadir.defaultWorkspace);
@@ -140,6 +145,7 @@ async function main() {
   app.use("/api/workspace", workspaceRouter);
   app.use("/api/browser", browserRouter);
   app.use("/api/connectors", connectorsRouter);
+  app.use("/api/mcp", mcpRouter);
 
   const webuiDist = join(datadir.root, "webui", "dist");
   if (existsSync(join(webuiDist, "index.html"))) {
@@ -223,6 +229,7 @@ async function main() {
     log.info(`${signal} received, flushing sessions…`);
     try {
       terminals.disposeAll();
+      await shutdownMcp();
       await manager.shutdown();
       await subAgentManager.shutdown();
       await contextRunManager.shutdown();

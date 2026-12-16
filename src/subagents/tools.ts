@@ -18,6 +18,9 @@ export const SUB_AGENT_BLOCKED_TOOLS = new Set([
   "submit_plan",
   "list_available_application_connectors",
   "connect_applications_connectors",
+  "list_available_mcp_servers",
+  "connect_local_mcp_server",
+  "connect_remote_mcp",
 ]);
 
 export interface AssignableTool {
