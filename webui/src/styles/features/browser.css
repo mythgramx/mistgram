@@ -36,10 +36,6 @@
   color: var(--faint);
 }
 
-.browser-url:focus-within {
-  border-color: var(--line-strong);
-}
-
 .browser-url input {
   flex: 1;
   min-width: 0;

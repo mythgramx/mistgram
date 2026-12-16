@@ -78,11 +78,6 @@
   font-size: 13px;
 }
 
-.chat-menu-input:focus {
-  outline: none;
-  border-color: var(--fg);
-}
-
 .chat-menu-hint {
   margin: 0;
   color: var(--faint);

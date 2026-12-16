@@ -25,6 +25,16 @@ body {
   outline: none;
 }
 
+/* Text fields signal focus through their border. The UA ring reads as a white glow on black. */
+input:not([type="checkbox"]):not([type="radio"]):focus,
+input:not([type="checkbox"]):not([type="radio"]):focus-visible,
+textarea:focus,
+textarea:focus-visible,
+select:focus,
+select:focus-visible {
+  outline: none;
+}
+
 ::selection {
   background: var(--fg);
   color: #000;

@@ -496,10 +496,6 @@
   outline: none;
 }
 
-.connector-auth-fields .field input:focus {
-  border-color: #3a3a3a;
-}
-
 .connector-auth-hint {
   display: inline-flex;
   align-items: center;

@@ -1101,6 +1101,11 @@ wide screens.
 
 ### Styling rules
 
+Text fields (`input`, `textarea`, `select`) never draw a focus ring and never brighten their border on
+focus — the caret is the only focus cue. `foundations/reset.css` kills the UA ring (it renders as a white
+glow on the black shell) and no feature sheet may add `:focus` / `:focus-within` border or outline rules
+for form fields. Buttons and disclosures keep their `:focus-visible` outlines.
+
 Icons come from `lucide-react`; do not add hand-drawn icon SVGs. The one exception is `McpIcon.tsx`,
 which carries the official Model Context Protocol mark (rail, sidebar, Settings nav, MCP page, local
 server logo). Its geometry is set through an inline `style` because `.rail-btn svg` and friends force

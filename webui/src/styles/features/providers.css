@@ -211,11 +211,6 @@
   color: var(--faint);
 }
 
-.field input:focus,
-.field select:focus {
-  border-color: #3a3a3a;
-}
-
 .row {
   display: flex;
   gap: 10px;

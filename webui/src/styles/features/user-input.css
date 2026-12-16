@@ -75,12 +75,6 @@
   font-size: 12px;
 }
 
-.user-input-row input:focus,
-.user-input-custom:focus {
-  outline: none;
-  border-color: var(--line-strong);
-}
-
 .user-input-row input:disabled,
 .user-input-custom:disabled {
   color: var(--faint);

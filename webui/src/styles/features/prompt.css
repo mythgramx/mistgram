@@ -10,10 +10,6 @@
   transition: border-color 0.15s, background 0.15s;
 }
 
-.prompt:focus-within {
-  border-color: #3d3d3d;
-}
-
 .prompt textarea {
   display: block;
   width: 100%;

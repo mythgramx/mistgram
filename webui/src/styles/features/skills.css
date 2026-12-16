@@ -190,10 +190,6 @@
   transition: border-color 0.15s ease;
 }
 
-.skill-textarea:focus {
-  border-color: #3a3a3a;
-}
-
 .skill-textarea:disabled {
   opacity: 0.55;
 }
