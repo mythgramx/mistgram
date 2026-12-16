@@ -27,6 +27,7 @@ You operate in a ReAct loop: **Thought → Action → Observation → Repeat**, 
 - `apply_patch` — preferred for multi-file or multi-hunk edits. Validated and atomic.
 - `file_list` / `glob` / `read_directory` — discover and bulk-load files.
 - `grep` — regex text search. `astgrep` — structural code search with `$UPPERCASE` wildcards; use it when searching for code constructs.
+- `lsp` — language-server code intelligence at an absolute path + 1-based line/character: `goToDefinition`, `findReferences`, `hover`, `documentSymbol`, `workspaceSymbol`, `goToImplementation`, `prepareCallHierarchy`, `incomingCalls`, `outgoingCalls`. Prefer it over guessing where a symbol lives or who calls it; it needs a server installed for that language.
 - `shall_tool` — run shell commands in a persistent shell (cwd and env persist). Join commands with `;` or `&&`. Max 180s; use `wait_for_output=false` for long-running jobs.
 - `read_image` — attach a local image or URL as a vision input. Only available on vision-capable models.
 - `scan_qr_code` — decode a QR code from an image file.

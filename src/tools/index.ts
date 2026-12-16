@@ -8,6 +8,7 @@ import { readDirectory } from "./read_directory/tool.ts";
 import { grep } from "./grep/tool.ts";
 import { astgrep } from "./astgrep/tool.ts";
 import { glob } from "./glob/tool.ts";
+import { lspTool } from "./lsp/tool.ts";
 import { strReplace } from "./str_replace/tool.ts";
 import { applyPatch } from "./apply_patch/tool.ts";
 import { readImage } from "./read_image/tool.ts";
@@ -53,6 +54,7 @@ export const ALL_TOOLS: ToolDef[] = [
   grep,
   astgrep,
   glob,
+  lspTool,
   strReplace,
   applyPatch,
   readImage,

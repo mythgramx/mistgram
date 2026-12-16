@@ -137,6 +137,11 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── agent.ts           ← ReAct loop, tool execution, stream degradation, images
 │   │   └── prompt/system-prompt.md   ← the agent's system prompt (loaded per turn)
 │   ├── datadir/index.ts       ← `.mistgram/` bootstrap, legacy `.mythgram/` migration, paths, default workspace
+│   ├── lsp/
+│   │   ├── client.ts          ← language server over stdio: Content-Length framing, id-correlated requests, doc sync
+│   │   ├── servers.ts         ← built-in server table, `.mistgram/lsp/lsp.json` overrides, root detection, PATH lookup
+│   │   ├── format.ts          ← LSP results → compact `path:line:character  source` text
+│   │   └── index.ts           ← operation runner, per-(server, root) client cache, 10 min idle reaper
 │   ├── db/
 │   │   ├── index.ts           ← opens/spawns the writer, exposes query/exec helpers
 │   │   ├── sqlite.ts          ← `node:sqlite` open + PRAGMAs + driver fallback
@@ -349,6 +354,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 ├── sub-agent/sub-agent.json   (registry: name, description, tools, systemPromptPath)
 ├── sub-agent/<name>/system-prompt.md
 ├── todos/<sessionId>.json   (the session's current todo list)
+├── lsp/lsp.json             (language server overrides; built-in servers are used when absent)
 ├── sub-agent/output/<name>/<run-id>.md   (finished background runs)
 ├── custom-agent/custom-agent.json   (registry: name, description, tools, systemPromptPath)
 ├── custom-agent/<name>/system-prompt.md
@@ -461,7 +467,7 @@ while (true) {                 // no iteration cap — by design
 
 ### 6.6 Tools (`src/tools/`)
 
-32 tools; each folder holds `tool.ts` + `tool.test.ts`. Schemas are written in **Zod 4**, converted with `z.toJSONSchema(schema, {io:"input", target:"draft-7"})`.
+35 tools; each folder holds `tool.ts` + `tool.test.ts`. Schemas are written in **Zod 4**, converted with `z.toJSONSchema(schema, {io:"input", target:"draft-7"})`.
 
 | Tool | Read-only | Notes |
 | --- | --- | --- |
@@ -471,6 +477,7 @@ while (true) {                 // no iteration cap — by design
 | `read_directory` | yes | tree view, skips heavy dirs |
 | `grep` | yes | regex over files |
 | `astgrep` | yes | `@ast-grep/napi` structural search/replace |
+| `lsp` | yes | language-server code intelligence (`src/lsp/`): definition, references, hover, document/workspace symbols, implementation, call hierarchy |
 | `glob` | yes | `fast-glob` patterns |
 | `str_replace` | no | exact old→new with uniqueness check |
 | `apply_patch` | no | unified-diff style multi-hunk patching |
@@ -497,6 +504,15 @@ while (true) {                 // no iteration cap — by design
 | `list_available_mcp_servers` | yes | MCP servers with kind, status, URL/command and enabled tool names |
 | `connect_local_mcp_server` | no | registers a stdio MCP server from a pasted `mcpServers` entry and connects it |
 | `connect_remote_mcp` | no | registers a remote MCP server (OAuth or none) and waits for the sign-in card |
+
+`lsp` is the only tool with its own subsystem (`src/lsp/`): `servers.ts` maps an extension to a built-in
+server (TypeScript, Python, Go, Rust, C/C++, Java, C#, Ruby, PHP, Kotlin, Swift, Lua, Zig, Bash, JSON,
+YAML) and merges `.mistgram/lsp/lsp.json` over it, `client.ts` speaks the base protocol over stdio,
+`format.ts` turns results into `path:line:character  source` lines, and `index.ts` caches one client per
+(server, project root), reaps it after 10 idle minutes and kills it on process exit. Positions are
+1-based in the tool and 0-based on the wire; the document is opened once and then kept in sync with
+full-text `didChange`. A missing binary fails with the install command, and a server without the
+required capability fails with `does not support <operation>`.
 
 Contract (`src/tools/types.ts`):
 
@@ -1236,7 +1252,7 @@ not in `settings`.
 ### Automated
 
 ```bash
-npm test            # 166 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
+npm test            # 181 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
                     # src/composio/**, src/mcp/**, src/acp/** and src/session/**
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
@@ -1327,6 +1343,11 @@ order unchanged unless the rule must land at a different point in the cascade, a
 stylesheet entry point.
 
 **Changing a tool** → `tool.ts` (Zod schema), `tool.test.ts`, `ALL_TOOLS`, run `npm test`.
+
+**Changing `lsp`** → `src/lsp/*` (server table, framing, document sync, formatting), the tool schema in
+`src/tools/lsp/tool.ts` and its test (a real fake server over stdio, no mocks). Keep 1-based positions in
+the schema, keep one client per (server, root), and keep the missing-binary and unsupported-operation
+messages actionable.
 
 **Changing an event or the stream** → `src/session/events.ts` (type + `materialize`), `agent.ts` emit,
 `webui/src/lib/stream.ts` reducer, `Messages.tsx` renderer; then redo the mid-stream refresh test (§10).

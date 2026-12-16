@@ -261,6 +261,7 @@ All tools require absolute paths and run locally on your machine.
 | `read_directory` | Recursive tree view with depth/size limits |
 | `grep` | Regex search across files (ripgrep-like options) |
 | `astgrep` | Structural code search via `@ast-grep/napi` |
+| `lsp` | Code intelligence from a real language server: definitions, references, hover, document/workspace symbols, implementations, call hierarchy |
 | `glob` | Pattern-based file discovery |
 | `str_replace` | Exact string replacement with occurrence control |
 | `apply_patch` | Apply a multi-file patch atomically |
@@ -273,6 +274,31 @@ All tools require absolute paths and run locally on your machine.
 | `list_available_mcp_servers` | List connected MCP servers, their status and enabled tools |
 | `connect_local_mcp_server` | Register a stdio MCP server from a pasted `mcpServers` JSON entry |
 | `connect_remote_mcp` | Register a remote MCP server over HTTP/SSE, running the OAuth flow when needed |
+
+### Language servers
+
+`lsp` talks to an installed language server over stdio. It picks one from the file extension
+(TypeScript, Python, Go, Rust, C/C++, Java, C#, Ruby, PHP, Kotlin, Swift, Lua, Zig, Bash, JSON, YAML
+are built in) and prints `path:line:character` with the source line, so the answer is readable without
+another tool call. Line and character are 1-based.
+
+```json
+{ "operation": "findReferences", "filePath": "/abs/project/src/math.ts", "line": 6, "character": 17 }
+```
+
+Servers are spawned once per project root, reused, and reaped after 10 idle minutes. When the binary is
+missing the tool says so and prints the install command (`npm install -g typescript-language-server
+typescript`, `go install golang.org/x/tools/gopls@latest`, …). Override or add servers in
+`.mistgram/lsp/lsp.json` — an entry with a known `id` replaces that built-in, a new `id` is tried first:
+
+```json
+{
+  "servers": [
+    { "id": "typescript", "command": "/opt/ts/bin/typescript-language-server", "args": ["--stdio"] },
+    { "id": "vue", "command": "vue-language-server", "args": ["--stdio"], "extensions": [".vue"], "languageId": "vue", "rootMarkers": ["package.json"] }
+  ]
+}
+```
 
 Connected MCP servers add one tool per discovered capability (`<server>__<tool>`); connector apps
 managed by Composio add theirs the same way.
