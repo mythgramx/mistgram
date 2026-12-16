@@ -1,6 +1,6 @@
 import { db } from "../db/index.ts";
 import { publish } from "../session/bus.ts";
-import { eventsToConversation, materialize, readContextState, type MessageView } from "../session/events.ts";
+import { eventsToConversation, materialize, readContextState, withPendingTail, type MessageView } from "../session/events.ts";
 import { killSessionShells } from "../tools/index.ts";
 import { mergeRows } from "../session/session.ts";
 import { newId } from "../util/ids.ts";
@@ -34,6 +34,8 @@ export interface SubAgentRunResult {
 
 class SubAgentManager {
   private runs = new Map<string, SubAgentRun>();
+  /** One in-flight load per run id: concurrent callers must share one SubAgentRun. */
+  private loads = new Map<string, Promise<SubAgentRun | null>>();
   private flushTimer: NodeJS.Timeout | null = null;
   private lastPersistedStatus = new Map<string, string>();
 
@@ -93,13 +95,23 @@ class SubAgentManager {
   async getOrLoad(id: string): Promise<SubAgentRun | null> {
     const existing = this.runs.get(id);
     if (existing) return existing;
+    const inFlight = this.loads.get(id);
+    if (inFlight) return inFlight;
+    const load = this.loadRun(id).finally(() => this.loads.delete(id));
+    this.loads.set(id, load);
+    return load;
+  }
+
+  private async loadRun(id: string): Promise<SubAgentRun | null> {
     const row = await db.get<SubAgentRunRow>("SELECT * FROM sub_agent_runs WHERE id = ?", [id]);
     if (!row) return null;
-    const run = new SubAgentRun(row);
     const events = await db.all<{ seq: number; type: string; data: string; ts: number }>(
       "SELECT seq, type, data, ts FROM sub_agent_events WHERE run_id = ? ORDER BY seq ASC LIMIT ?",
       [id, EVENT_LIMIT],
     );
+    const concurrent = this.runs.get(id);
+    if (concurrent) return concurrent;
+    const run = new SubAgentRun(row);
     run.conversation = eventsToConversation(events);
     run.applyContextState(readContextState(events));
     return this.attach(run);
@@ -165,7 +177,7 @@ class SubAgentManager {
       "SELECT seq, type, data, ts FROM sub_agent_events WHERE run_id = ? ORDER BY seq ASC LIMIT ?",
       [id, EVENT_LIMIT],
     );
-    const messages: MessageView[] = materialize([...persisted, ...run.pending]);
+    const messages: MessageView[] = materialize(withPendingTail(persisted, run.pending));
     return { session: run.snapshot(), messages, lastSeq: run.seq, persistedSeq: run.persistedSeq };
   }
 
@@ -207,9 +219,11 @@ class SubAgentManager {
     run.flushDeltas();
     const statusChanged = this.lastPersistedStatus.get(run.id) !== run.status;
     if (!run.pending.length && !statusChanged && !force) return;
-    const rows = mergeRows(run.pending);
-    const lastSeq = run.seq;
-    run.pending = [];
+    // Keep the rows in RAM until the write commits so a concurrent snapshot still sees them.
+    const pendingRows = run.pending.slice();
+    const rows = mergeRows(pendingRows);
+    const flushed = new Set(pendingRows);
+    const lastSeq = pendingRows.length ? pendingRows[pendingRows.length - 1].seq : run.persistedSeq;
     try {
       await db.flushSubAgent(run.id, rows, lastSeq, {
         status: run.status,
@@ -217,10 +231,10 @@ class SubAgentManager {
         outputPath: run.outputPath,
         error: run.error,
       });
-      run.persistedSeq = lastSeq;
+      run.pending = run.pending.filter((row) => !flushed.has(row));
+      run.persistedSeq = Math.max(run.persistedSeq, lastSeq);
       this.lastPersistedStatus.set(run.id, run.status);
     } catch (err) {
-      run.pending = [...rows, ...run.pending];
       log.error(`flush failed for ${run.id}: ${(err as Error).message}`);
       throw err;
     }

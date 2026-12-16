@@ -5,7 +5,14 @@ import { Agent } from "../agents/agent.ts";
 import { resolveProvider, getModels } from "../providers/service.ts";
 import { newSessionId } from "../util/ids.ts";
 import { publish, type SessionSummary } from "./bus.ts";
-import { materialize, eventsToConversation, readContextState, type Attachment, type MessageView } from "./events.ts";
+import {
+  materialize,
+  eventsToConversation,
+  readContextState,
+  withPendingTail,
+  type Attachment,
+  type MessageView,
+} from "./events.ts";
 import { killSessionShells } from "../tools/index.ts";
 import { createLogger } from "../util/logger.ts";
 import { getCustomAgent, readCustomAgentPrompt } from "../customagents/store.ts";
@@ -55,6 +62,8 @@ const SNAPSHOT_EVENT_LIMIT = 500_000;
 
 class SessionManager {
   private sessions = new Map<string, AgentSession>();
+  /** One in-flight load per session id: concurrent callers must share one AgentSession. */
+  private loads = new Map<string, Promise<AgentSession | null>>();
   private flushTimer: NodeJS.Timeout | null = null;
   private lastPersistedStatus = new Map<string, string>();
   private snapshotCache = new Map<string, { seq: number; messages: MessageView[] }>();
@@ -76,12 +85,26 @@ class SessionManager {
   async getOrLoad(id: string): Promise<AgentSession | null> {
     const existing = this.sessions.get(id);
     if (existing) return existing;
+    // Two concurrent callers (snapshot/SSE + POST /messages) must never build two AgentSessions
+    // for one id: the run would emit on an instance nobody subscribed to, and both instances
+    // would write the same seq range.
+    const inFlight = this.loads.get(id);
+    if (inFlight) return inFlight;
+    const load = this.loadSession(id).finally(() => this.loads.delete(id));
+    this.loads.set(id, load);
+    return load;
+  }
+
+  private async loadSession(id: string): Promise<AgentSession | null> {
     const row = await repo.getSession(id);
     if (!row) return null;
-    const session = new AgentSession(row);
     const events = await repo.getEvents(id, 0, SNAPSHOT_EVENT_LIMIT);
+    const attachedFiles = await listAttachedFiles(id);
+    const concurrent = this.sessions.get(id);
+    if (concurrent) return concurrent;
+    const session = new AgentSession(row);
     session.conversation = eventsToConversation(events);
-    session.attachedFiles = await listAttachedFiles(id);
+    session.attachedFiles = attachedFiles;
     session.applyContextState(readContextState(events));
     return this.attach(session);
   }
@@ -374,7 +397,7 @@ class SessionManager {
       messages = cached.messages;
     } else {
       const persisted = await repo.getEvents(id, 0, SNAPSHOT_EVENT_LIMIT);
-      messages = materialize([...persisted, ...session.pending]);
+      messages = materialize(withPendingTail(persisted, session.pending));
       this.snapshotCache.set(id, { seq: session.seq, messages });
     }
     return { session: session.snapshot(), messages, lastSeq: session.seq, persistedSeq: session.persistedSeq };
@@ -698,19 +721,22 @@ class SessionManager {
     session.flushDeltas();
     const statusChanged = this.lastPersistedStatus.get(session.id) !== session.status;
     if (!session.pending.length && !statusChanged && !force) return;
-    const rows = mergeRows(session.pending);
-    const lastSeq = session.seq;
-    session.pending = [];
+    // Keep the rows in RAM until the write commits: a snapshot taken during the write must
+    // still see them, otherwise its lastSeq would point past events the client never got.
+    const pendingRows = session.pending.slice();
+    const rows = mergeRows(pendingRows);
+    const flushed = new Set(pendingRows);
+    const lastSeq = pendingRows.length ? pendingRows[pendingRows.length - 1].seq : session.persistedSeq;
     try {
       await db.flush(session.id, rows, lastSeq, {
         status: session.status,
         title: session.title,
         tokens: { ...session.usage, context: session.contextTokens },
       });
-      session.persistedSeq = lastSeq;
+      session.pending = session.pending.filter((row) => !flushed.has(row));
+      session.persistedSeq = Math.max(session.persistedSeq, lastSeq);
       this.lastPersistedStatus.set(session.id, session.status);
     } catch (err) {
-      session.pending = [...rows, ...session.pending];
       log.error(`flush failed for ${session.id}: ${(err as Error).message}`);
       throw err;
     }

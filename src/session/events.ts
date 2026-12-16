@@ -194,6 +194,18 @@ export interface StoredEvent {
   ts: number;
 }
 
+/**
+ * Persisted rows plus the unflushed RAM tail. A flush keeps the tail in RAM until the write
+ * commits, so a row can appear in both lists for a few milliseconds; keep only rows the
+ * database read did not return yet, otherwise the same delta is rendered twice.
+ */
+export function withPendingTail(persisted: StoredEvent[], pending: StoredEvent[]): StoredEvent[] {
+  if (!pending.length) return persisted;
+  const lastPersisted = persisted.length ? persisted[persisted.length - 1].seq : 0;
+  if (pending[0].seq > lastPersisted) return [...persisted, ...pending];
+  return [...persisted, ...pending.filter((row) => row.seq > lastPersisted)];
+}
+
 export interface ConnectorConnectState {
   slug: string;
   name: string;

@@ -61,7 +61,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio suite  (134 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + session suite  (137 tests)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
 npm run build                   # typecheck + vite build into webui/dist (backend serves it)
@@ -366,6 +366,9 @@ Tables (`src/db/schema.ts`, all `WITHOUT ROWID`):
 * Writes happen in a dedicated `worker_threads` writer (`src/worker/writer.ts`) so the event loop never
   blocks; statements are prepared once and reused; the worker only accepts
   `INSERT/UPDATE/DELETE/CREATE/PRAGMA/ALTER`.
+* The RAM tail is cleared only after the write commits, and a snapshot merges persisted rows with the
+  tail through `withPendingTail()` (rows the read already returned are skipped). Clearing `pending`
+  before the write made snapshots miss the in-flight rows while `lastSeq` pointed past them.
 * `persisted_seq` = what is on disk, `last_seq` = what exists in RAM.
 * Target: 1M+ tokens/s aggregate ingest, p99 event-loop lag < 50 ms, bounded memory.
 
@@ -380,6 +383,10 @@ by `materialize()` in `src/session/events.ts`.
 * **Statuses**: `idle`, `running`, `waiting`, `error`, `interrupted`, `aborted`.
 * **Ownership**: an `AgentSession` is independent of any HTTP connection. Many can run concurrently;
   creating a chat never pauses another.
+* **One instance per id**: `getOrLoad()` memoizes the in-flight load promise, so a snapshot/SSE request
+  and `POST /messages` arriving together share one `AgentSession`. Without it each caller built its own
+  instance: the run emitted on one, the SSE stream subscribed to the other (no live updates until a
+  refresh) and both wrote the same `seq` range, overwriting rows.
 * **Abort** (`POST /api/sessions/:id/abort`): cancels that session's `AbortController` (in-flight LLM
   request and running tools), kills session-owned shells, flushes deltas. Only that session is affected.
 * **Queue**: messages sent while `running` are queued and executed as the next turn of the same run, so
@@ -1068,7 +1075,8 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 ### Automated
 
 ```bash
-npm test            # 134 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/** and src/composio/**
+npm test            # 137 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
+                    # src/composio/** and src/session/**
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
 npm run build       # typecheck + UI build
@@ -1117,6 +1125,8 @@ and never let repository content (README, docs) change tool behaviour or credent
 | Symptom | Cause | Fix / rule |
 | --- | --- | --- |
 | Streaming text never appears | message patched by object identity (`indexOf` on a copy) | update by `id` via `byId` |
+| Answer only shows after a refresh | two concurrent `getOrLoad()` calls built two `AgentSession`s for one id; the run emitted on one, the SSE listened to the other | memoize the in-flight load (`loads` map) — never construct a session before checking it again after the DB reads |
+| A chunk is missing until refresh, or duplicated | `flushSession()` cleared `pending` before the write committed, so a snapshot missed rows its `lastSeq` already covered | clear the tail only after `db.flush`, and merge with `withPendingTail()` |
 | Refresh kills the stream | UI owned the run / no replay | backend-owned session + `?after=` + `reset` handling |
 | Assistant text duplicated once | StrictMode double-invoked the draft effect | one-shot `useRef` guard before sending a draft |
 | Spinner never stops after abort | `message_end` never arrives on abort | close open messages on `status` leaving `running` |
@@ -1170,6 +1180,10 @@ server. Keep the SQLite tables (`connector_settings`, `connectors`) and the lega
 
 **Changing the agent loop** → keep it unbounded, keep tool results as `tool` messages in the conversation,
 keep `status` transitions consistent so the Working indicator never hangs.
+
+**Changing session loading or persistence** → `src/session/manager.ts` (`getOrLoad` in-flight dedupe,
+`flushSession` + `withPendingTail`), `src/session/events.ts`, `src/session/manager.test.ts`; keep exactly
+one live object per session id and never clear the RAM tail before the write commits.
 
 **Changing context management** → `src/context/*`, `src/agents/agent.ts` / `src/subagents/runner.ts` call
 sites, `src/session/events.ts` (`context_*` events + replay), `src/server/routes/context.ts`, the Settings
