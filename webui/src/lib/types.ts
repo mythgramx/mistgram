@@ -301,6 +301,22 @@ export interface ContextRunSummary {
   updatedAt: number;
 }
 
+export type SearchProvider = "duckduckgo" | "tavily" | "exa" | "serpapi";
+export type ScrapeProvider = "builtin" | "firecrawl";
+
+export interface SearchKeyState {
+  set: boolean;
+  preview: string | null;
+  source: "stored" | "env" | null;
+  envVar: string | null;
+}
+
+export interface SearchConfigView {
+  provider: SearchProvider;
+  scrapeProvider: ScrapeProvider;
+  keys: Record<"tavily" | "exa" | "serpapi" | "firecrawl" | "github", SearchKeyState>;
+}
+
 export interface Settings {
   default_provider: string | null;
   default_model: string | null;
@@ -313,11 +329,14 @@ export interface Settings {
   context_sliding_threshold?: number;
   context_sliding_remove_percent?: number;
   context_subagents?: boolean;
+  search_provider?: SearchProvider;
+  scrape_provider?: ScrapeProvider;
 }
 
 export interface SettingsResponse {
   settings: Settings;
   context?: ContextSettings;
+  search?: SearchConfigView;
   datadir: string;
   defaultWorkspace: string;
   platform: string;

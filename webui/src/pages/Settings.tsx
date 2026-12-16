@@ -10,6 +10,9 @@ import type {
   McpResponse,
   ModelInfo,
   ProviderSummary,
+  ScrapeProvider,
+  SearchConfigView,
+  SearchProvider,
   Settings,
 } from "../lib/types.ts";
 import {
@@ -51,6 +54,64 @@ interface Props {
 }
 
 const REASONING_PRESETS = ["default", "low", "medium", "high", "max"];
+
+const SEARCH_PROVIDER_OPTIONS: { id: SearchProvider; label: string; badge: string; description: string }[] = [
+  {
+    id: "duckduckgo",
+    label: "DuckDuckGo",
+    badge: "No key needed",
+    description: "Keyless search of the public web. Bing answers automatically when DuckDuckGo blocks automated traffic.",
+  },
+  {
+    id: "tavily",
+    label: "Tavily",
+    badge: "API key",
+    description: "Search API built for agents. Returns cleaned snippets and image results.",
+  },
+  {
+    id: "exa",
+    label: "Exa",
+    badge: "API key",
+    description: "Neural web search. Image queries fall back to DuckDuckGo.",
+  },
+  {
+    id: "serpapi",
+    label: "SerpAPI",
+    badge: "API key",
+    description: "Google results, including image results, through SerpAPI.",
+  },
+];
+
+const SEARCH_KEY_FIELDS: Record<string, { provider: string; label: string; placeholder: string }> = {
+  search_tavily_key: { provider: "Tavily", label: "Tavily API key", placeholder: "tvly-…" },
+  search_exa_key: { provider: "Exa", label: "Exa API key", placeholder: "Paste your Exa key" },
+  search_serpapi_key: { provider: "SerpAPI", label: "SerpAPI key", placeholder: "Paste your SerpAPI key" },
+  scrape_firecrawl_key: { provider: "Firecrawl", label: "Firecrawl API key", placeholder: "fc-…" },
+  search_github_token: { provider: "GitHub", label: "GitHub token", placeholder: "ghp_… (optional)" },
+};
+
+const SEARCH_PROVIDER_CREDENTIALS: Partial<
+  Record<SearchProvider, { setting: string; key: keyof SearchConfigView["keys"] }>
+> = {
+  tavily: { setting: "search_tavily_key", key: "tavily" },
+  exa: { setting: "search_exa_key", key: "exa" },
+  serpapi: { setting: "search_serpapi_key", key: "serpapi" },
+};
+
+const SCRAPE_PROVIDER_OPTIONS: { id: ScrapeProvider; label: string; badge: string; description: string }[] = [
+  {
+    id: "builtin",
+    label: "Built-in scraper",
+    badge: "No key needed",
+    description: "Runs on this machine. Extracts Markdown, text, links and images from a page or a small crawl.",
+  },
+  {
+    id: "firecrawl",
+    label: "Firecrawl",
+    badge: "API key",
+    description: "Hosted scraping and crawling for JavaScript-heavy sites. Needs a Firecrawl API key.",
+  },
+];
 
 const CONTEXT_METHOD_OPTIONS: { id: ContextMethod; label: string; description: string }[] = [
   {
@@ -624,7 +685,7 @@ export function SettingsPage({ onChanged }: Props) {
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [meta, setMeta] = useState<{ datadir: string; defaultWorkspace: string; platform: string } | null>(null);
-  const [tab, setTab] = useState<"models" | "preferences" | "context" | "connectors" | "mcp" | "acp" | "data" | "about">("models");
+  const [tab, setTab] = useState<"models" | "preferences" | "context" | "search" | "connectors" | "mcp" | "acp" | "data" | "about">("models");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: "", baseUrl: "", apiKey: "" });
@@ -649,6 +710,13 @@ export function SettingsPage({ onChanged }: Props) {
   const [contextBusy, setContextBusy] = useState(false);
   const [contextError, setContextError] = useState<string | null>(null);
   const [contextNotice, setContextNotice] = useState<string | null>(null);
+  const [searchData, setSearchData] = useState<SearchConfigView | null>(null);
+  const [searchProvider, setSearchProvider] = useState<SearchProvider>("duckduckgo");
+  const [scrapeProvider, setScrapeProvider] = useState<ScrapeProvider>("builtin");
+  const [searchKeys, setSearchKeys] = useState<Record<string, string>>({});
+  const [searchBusy, setSearchBusy] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchNotice, setSearchNotice] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
@@ -721,6 +789,14 @@ export function SettingsPage({ onChanged }: Props) {
     setContextSliding(String(context.slidingThreshold));
     setContextRemove(String(context.slidingRemovePercent));
     setContextSubagents(context.subagents);
+    if (settingsRes.search) {
+      setSearchData(settingsRes.search);
+      setSearchProvider(settingsRes.search.provider);
+      setScrapeProvider(settingsRes.search.scrapeProvider);
+    } else {
+      setSearchProvider(settingsRes.settings.search_provider ?? "duckduckgo");
+      setScrapeProvider(settingsRes.settings.scrape_provider ?? "builtin");
+    }
     onChanged();
   };
 
@@ -788,6 +864,83 @@ export function SettingsPage({ onChanged }: Props) {
       setConnectorBusy(false);
     }
   };
+
+  const saveSearchSettings = async (extra: Record<string, string> = {}) => {
+    setSearchBusy(true);
+    setSearchError(null);
+    setSearchNotice(null);
+    try {
+      const body: Record<string, unknown> = {
+        search_provider: searchProvider,
+        scrape_provider: scrapeProvider,
+        ...extra,
+      };
+      for (const [key, value] of Object.entries(searchKeys)) {
+        if (value.trim()) body[key] = value.trim();
+      }
+      const res = await api.saveSettings(body);
+      setSettings(res.settings);
+      if (res.search) {
+        setSearchData(res.search);
+        setSearchProvider(res.search.provider);
+        setScrapeProvider(res.search.scrapeProvider);
+      }
+      setSearchKeys({});
+      setSearchNotice("Search settings saved.");
+      onChanged();
+    } catch (err) {
+      setSearchError((err as Error).message);
+    } finally {
+      setSearchBusy(false);
+    }
+  };
+
+  const renderSearchKeyField = (settingKey: string, keyName: keyof SearchConfigView["keys"]) => {
+    const field = SEARCH_KEY_FIELDS[settingKey];
+    const saved = searchData?.keys[keyName];
+    const stored = saved?.source === "stored";
+    const inputId = `search-key-${settingKey}`;
+    return (
+      <div className="search-key">
+        <div className="field">
+          <label htmlFor={inputId}>{field.label}</label>
+          <div className="search-key-input">
+            <input
+              id={inputId}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby={`${inputId}-hint`}
+              aria-invalid={searchError ? true : undefined}
+              value={searchKeys[settingKey] ?? ""}
+              placeholder={saved?.preview ? `Saved ${saved.preview}` : field.placeholder}
+              onChange={(event) => setSearchKeys((prev) => ({ ...prev, [settingKey]: event.target.value }))}
+              disabled={searchBusy}
+            />
+            {stored ? (
+              <button
+                type="button"
+                className="btn"
+                disabled={searchBusy}
+                onClick={() => saveSearchSettings({ [settingKey]: "" })}
+              >
+                Remove key
+              </button>
+            ) : null}
+          </div>
+        </div>
+        <div className="hint" id={`${inputId}-hint`}>
+          {stored
+            ? `A key is saved for ${field.provider}. Paste a new key to replace it.`
+            : saved?.source === "env"
+              ? `Using ${saved.envVar} from the environment. Store a key here to override it.`
+              : `No key saved for ${field.provider}.`}
+        </div>
+      </div>
+    );
+  };
+
+  const searchCredential = SEARCH_PROVIDER_CREDENTIALS[searchProvider];
 
   const selectModel = async (providerId: string, modelId: string) => {
     setSelectError(null);
@@ -1025,6 +1178,10 @@ export function SettingsPage({ onChanged }: Props) {
           <button className={`settings-nav-item${tab === "context" ? " active" : ""}`} onClick={() => setTab("context")}>
             <Gauge size={17} />
             <span>Context</span>
+          </button>
+          <button className={`settings-nav-item${tab === "search" ? " active" : ""}`} onClick={() => setTab("search")}>
+            <Search size={17} />
+            <span>Search</span>
           </button>
           <button className={`settings-nav-item${tab === "connectors" ? " active" : ""}`} onClick={() => setTab("connectors")}>
             <Plug size={17} />
@@ -1540,6 +1697,141 @@ export function SettingsPage({ onChanged }: Props) {
                   {contextBusy ? "Saving…" : "Save context settings"}
                 </button>
               </div>
+            </>
+          )}
+
+          {tab === "search" && (
+            <>
+              <div className="settings-page-head">
+                <div>
+                  <h2>Search</h2>
+                  <p>
+                    The agent uses these providers for web_search, image_search, GitHub repository search and fatch_web_urls.
+                  </p>
+                </div>
+              </div>
+
+              {searchError && (
+                <div className="error-box" role="alert">
+                  {searchError}
+                </div>
+              )}
+              {searchNotice && (
+                <div className="hint settings-reset-notice" role="status">
+                  <Check size={13} />
+                  <span>{searchNotice}</span>
+                </div>
+              )}
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Web search</h3>
+                    <p>
+                      DuckDuckGo works without a key. When it blocks automated traffic, the search falls back to Bing.
+                      Tavily, Exa and SerpAPI need an API key.
+                    </p>
+                  </div>
+                </div>
+                <div className="settings-card-body">
+                  <div className="search-provider-grid" role="group" aria-label="Web search provider">
+                    {SEARCH_PROVIDER_OPTIONS.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={searchProvider === option.id}
+                        className={`search-provider-card${searchProvider === option.id ? " active" : ""}`}
+                        onClick={() => {
+                          setSearchProvider(option.id);
+                          setSearchError(null);
+                        }}
+                      >
+                        <span className="search-provider-card-head">
+                          <strong>{option.label}</strong>
+                          {searchProvider === option.id ? <Check size={14} /> : <span>{option.badge}</span>}
+                        </span>
+                        <span className="search-provider-card-desc">{option.description}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {searchCredential ? (
+                    renderSearchKeyField(searchCredential.setting, searchCredential.key)
+                  ) : (
+                    <div className="hint">DuckDuckGo needs no API key.</div>
+                  )}
+                  <div className="hint">
+                    Image search uses the same provider, with the same keyless fallback. Exa has no image search, so image
+                    queries always run on DuckDuckGo or Bing.
+                  </div>
+                  <div className="settings-form-actions">
+                    <button className="btn primary" disabled={searchBusy} onClick={() => saveSearchSettings()}>
+                      {searchBusy ? "Saving…" : "Save search settings"}
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Page scraping</h3>
+                    <p>fatch_web_urls reads pages with the built-in scraper unless Firecrawl is selected.</p>
+                  </div>
+                </div>
+                <div className="settings-card-body">
+                  <div className="search-provider-grid" role="group" aria-label="Page scraping provider">
+                    {SCRAPE_PROVIDER_OPTIONS.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={scrapeProvider === option.id}
+                        className={`search-provider-card${scrapeProvider === option.id ? " active" : ""}`}
+                        onClick={() => {
+                          setScrapeProvider(option.id);
+                          setSearchError(null);
+                        }}
+                      >
+                        <span className="search-provider-card-head">
+                          <strong>{option.label}</strong>
+                          {scrapeProvider === option.id ? <Check size={14} /> : <span>{option.badge}</span>}
+                        </span>
+                        <span className="search-provider-card-desc">{option.description}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {scrapeProvider === "firecrawl" ? (
+                    renderSearchKeyField("scrape_firecrawl_key", "firecrawl")
+                  ) : (
+                    <div className="hint">The built-in scraper needs no API key.</div>
+                  )}
+                  <div className="settings-form-actions">
+                    <button className="btn primary" disabled={searchBusy} onClick={() => saveSearchSettings()}>
+                      {searchBusy ? "Saving…" : "Save scraper settings"}
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>GitHub</h3>
+                    <p>Repository search calls the GitHub API directly. A token raises the rate limit.</p>
+                  </div>
+                </div>
+                <div className="settings-card-body">
+                  {renderSearchKeyField("search_github_token", "github")}
+                  <div className="hint">
+                    Without a token GitHub allows about ten searches a minute from one address. A fine-grained token with no
+                    scopes is enough for public repositories.
+                  </div>
+                  <div className="settings-form-actions">
+                    <button className="btn primary" disabled={searchBusy} onClick={() => saveSearchSettings()}>
+                      {searchBusy ? "Saving…" : "Save token"}
+                    </button>
+                  </div>
+                </div>
+              </section>
             </>
           )}
 

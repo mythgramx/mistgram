@@ -12,7 +12,7 @@ when the tab closes, and the UI attaches to a live event stream with gap-free re
 
 ## Highlights
 
-- **Native tool calling only.** All 15 tools are declared as real function definitions (`tools: [...]`)
+- **Native tool calling only.** Every tool is declared as a real function definition (`tools: [...]`)
   and executed from the model's `tool_calls`. No XML/Markdown/JSON-in-text protocol, ever.
 - **Zod schemas** for every tool, converted to JSON Schema function definitions at request time.
 - **Skills.** Save reusable procedures under `.mistgram/skills`, manage them from the Skills page, and let the
@@ -34,6 +34,10 @@ when the tab closes, and the UI attaches to a live event stream with gap-free re
 - **Integrated terminal.** A real PTY terminal in the chat side panel (xterm.js) with ANSI/truecolor,
   full-screen programs, a persistent shell per chat, resize, copy/paste and restart. Commands run
   directly on your computer.
+- **Web research.** Web search, image search, GitHub repository search and page scraping/crawling
+  with DuckDuckGo, Tavily, Exa, SerpAPI and Firecrawl. Works with no key: DuckDuckGo answers first and
+  Bing takes over automatically when DuckDuckGo blocks automated traffic. Pick a provider and store its
+  key in Settings → Search.
 
 ---
 
@@ -131,6 +135,28 @@ shared with sub-agents only when both the global switch (Settings → MCP) and t
 **Allow sub-agents** toggle are on. The agent can also connect servers itself with
 `list_available_mcp_servers`, `connect_local_mcp_server` and `connect_remote_mcp`; a pending OAuth
 sign-in shows an **Authorize** card in the chat instead of hiding inside the tool timeline.
+
+### Web search and scraping
+
+`web_search`, `image_search`, `github_repository_search` and `fatch_web_urls` are available to the
+agent and to sub-agents.
+
+| Provider | Used for | Key |
+| --- | --- | --- |
+| DuckDuckGo | `web_search`, `image_search` | none |
+| Bing | automatic fallback when DuckDuckGo serves a captcha | none |
+| Tavily | `web_search`, `image_search` | `TAVILY_API_KEY` |
+| Exa | `web_search` (images fall back to the keyless engines) | `EXA_API_KEY` |
+| SerpAPI | `web_search`, `image_search` | `SERPAPI_API_KEY` |
+| Firecrawl | `fatch_web_urls` scraping and crawling | `FIRECRAWL_API_KEY` |
+| GitHub | `github_repository_search` (raises the rate limit) | `GITHUB_TOKEN` |
+
+Settings → **Search** selects the search provider, the scraper (built-in or Firecrawl) and stores the
+keys. Keys are saved locally in SQLite, masked in the UI, and never sent anywhere except the provider
+they belong to. Environment variables are used as a fallback, so headless runs need no configuration.
+
+The built-in scraper fetches pages directly from your machine, converts HTML to Markdown or text and
+extracts links and images; `crawl: true` follows same-site links up to `maxPages` and `maxDepth`.
 
 ### ACP (Agent Client Protocol)
 
@@ -238,7 +264,7 @@ the client re-reads the snapshot. Result: refresh → instant history → live c
 | GET | `/api/providers/:id/models` | cached models |
 | POST | `/api/providers/:id/models/refresh` | fetch from the provider |
 | POST | `/api/providers/:id/models/override` | manual context window / vision |
-| GET/PUT | `/api/settings` | defaults: provider, model, workspace, reasoning effort |
+| GET/PUT | `/api/settings` | defaults: provider, model, workspace, reasoning effort, search/scrape providers and keys (masked) |
 | GET | `/api/fs/list?path=` | directory listing (folders only) |
 | POST | `/api/fs/mkdir` | create folder |
 | POST | `/api/fs/default` | set default workspace |
@@ -268,6 +294,10 @@ All tools require absolute paths and run locally on your machine.
 | `read_image` | Load an image for the model (vision) |
 | `scan_qr_code` | Decode QR codes from an image |
 | `fetch_text_from_image` | OCR an image with `tesseract.js` |
+| `web_search` | Search the web through DuckDuckGo (Bing fallback), Tavily, Exa or SerpAPI |
+| `image_search` | Find images and return their URLs (Tavily, SerpAPI, DuckDuckGo with Bing fallback) |
+| `github_repository_search` | Search GitHub repositories with the full search syntax |
+| `fatch_web_urls` | Fetch a page or crawl a small site as Markdown, text, JSON, links and images |
 | `create_skill` | Save a completed skill directory into `.mistgram/skills` and register it |
 | `list_skills` | List saved skills with descriptions and absolute SKILL.md paths |
 | `shall_tool` | Run a shell command with live stdout/stderr streaming |

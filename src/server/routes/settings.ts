@@ -9,6 +9,16 @@ import {
   loadContextSettings,
   type ContextMethod,
 } from "../../context/index.ts";
+import {
+  DEFAULT_SCRAPE_PROVIDER,
+  DEFAULT_SEARCH_PROVIDER,
+  SEARCH_KEY_SETTINGS,
+  SEARCH_PROVIDERS,
+  SCRAPE_PROVIDERS,
+  isScrapeProvider,
+  isSearchProvider,
+  searchConfigView,
+} from "../../search/settings.ts";
 
 export const settingsRouter = Router();
 
@@ -25,7 +35,18 @@ const DEFAULTS: Record<string, unknown> = {
   context_sliding_remove_percent: DEFAULT_CONTEXT_SETTINGS.slidingRemovePercent,
   context_subagents: DEFAULT_CONTEXT_SETTINGS.subagents,
   acp_agent: "default",
+  search_provider: DEFAULT_SEARCH_PROVIDER,
+  scrape_provider: DEFAULT_SCRAPE_PROVIDER,
 };
+
+/** Credentials are write-only: the browser learns whether a key is set, never its value. */
+const SECRET_SETTING_KEYS = new Set<string>(Object.values(SEARCH_KEY_SETTINGS));
+
+function publicSettings(raw: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...raw };
+  for (const key of SECRET_SETTING_KEYS) delete out[key];
+  return out;
+}
 
 const CONTEXT_PERCENT_KEYS = [
   "context_compact_threshold",
@@ -86,10 +107,11 @@ function normalizeTemperature(value: unknown): number | null {
 
 settingsRouter.get("/", async (_req, res, next) => {
   try {
-    const settings = coerce(await repo.allSettings());
+    const settings = publicSettings(coerce(await repo.allSettings()));
     res.json({
       settings,
       context: await loadContextSettings(),
+      search: await searchConfigView(),
       datadir: datadir.path,
       defaultWorkspace: datadir.defaultWorkspace,
       platform: process.platform,
@@ -126,6 +148,18 @@ settingsRouter.put("/", async (req, res, next) => {
         return res.status(400).json({ error: (err as Error).message });
       }
     }
+    if ("search_provider" in body && !isSearchProvider(body.search_provider)) {
+      return res.status(400).json({ error: `Search provider must be one of: ${SEARCH_PROVIDERS.join(", ")}.` });
+    }
+    if ("scrape_provider" in body && !isScrapeProvider(body.scrape_provider)) {
+      return res.status(400).json({ error: `Scraper must be one of: ${SCRAPE_PROVIDERS.join(", ")}.` });
+    }
+    for (const key of SECRET_SETTING_KEYS) {
+      if (!(key in body)) continue;
+      if (body[key] !== null && body[key] !== undefined && typeof body[key] !== "string") {
+        return res.status(400).json({ error: `${key} must be a string.` });
+      }
+    }
     if ("default_provider" in body || "default_model" in body) {
       const current = coerce(await repo.allSettings());
       const providerId = "default_provider" in body ? body.default_provider : current.default_provider;
@@ -158,7 +192,11 @@ settingsRouter.put("/", async (req, res, next) => {
       // Editors reuse these settings through the shared ACP config file.
       await syncAcpConfig().catch(() => undefined);
     }
-    res.json({ settings: coerce(await repo.allSettings()), context: await loadContextSettings() });
+    res.json({
+      settings: publicSettings(coerce(await repo.allSettings())),
+      context: await loadContextSettings(),
+      search: await searchConfigView(),
+    });
   } catch (err) {
     next(err);
   }

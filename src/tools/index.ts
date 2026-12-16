@@ -14,6 +14,10 @@ import { applyPatch } from "./apply_patch/tool.ts";
 import { readImage } from "./read_image/tool.ts";
 import { scanQrCode } from "./scan_qr_code/tool.ts";
 import { fetchTextFromImage } from "./fetch_text_from_image/tool.ts";
+import { webSearchTool } from "./web_search/tool.ts";
+import { imageSearchTool } from "./image_search/tool.ts";
+import { githubRepositorySearchTool } from "./github_repository_search/tool.ts";
+import { fatchWebUrlsTool } from "./fatch_web_urls/tool.ts";
 import { createSkillTool } from "./create_skill/tool.ts";
 import { listSkillsTool } from "./list_skills/tool.ts";
 import { shallTool } from "./shall_tool/tool.ts";
@@ -60,6 +64,10 @@ export const ALL_TOOLS: ToolDef[] = [
   readImage,
   scanQrCode,
   fetchTextFromImage,
+  webSearchTool,
+  imageSearchTool,
+  githubRepositorySearchTool,
+  fatchWebUrlsTool,
   createSkillTool,
   listSkillsTool,
   shallTool,

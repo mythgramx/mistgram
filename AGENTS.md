@@ -63,7 +63,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + session suite  (166 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + session suite  (218 tests)
 npm run acp                     # ACP agent over stdio (same as `npx --yes mistgram`)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
@@ -106,6 +106,10 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 | `MISTGRAM_PUBLIC_URL` | — | public base URL used for MCP OAuth redirects when no proxy headers are present |
 | `MISTGRAM_LOG_LEVEL` | `info` | `debug` \| `info` \| `warn` \| `error`; legacy `MYTHGRAM_LOG_LEVEL` is accepted |
 | `MISTGRAM_DB_FILE` | — | internal: set by `src/db/index.ts` for the writer thread only; legacy `MYTHGRAM_DB_FILE` is accepted |
+| `MISTGRAM_GITHUB_API_URL` | `https://api.github.com` | GitHub API base for `github_repository_search` (tests point this at a local server) |
+| `MISTGRAM_FIRECRAWL_URL` | `https://api.firecrawl.dev/v2` | Firecrawl base for `fatch_web_urls` scraping (tests point this at a local server) |
+| `MISTGRAM_BING_URL` · `MISTGRAM_BING_IMAGES_URL` | `https://www.bing.com/search` · `/images/search` | keyless fallback engines for `web_search` / `image_search` |
+| `MISTGRAM_DDG_HOME_URL` · `_HTML_URL` · `_LITE_URL` · `_IMAGES_URL` · `_IJS_URL` | DuckDuckGo hosts | override the keyless DuckDuckGo endpoints; tests point these at a local server |
 | `BACKEND_PORT` / `WEB_PORT` | — | read by `start.sh` / `stop.sh` |
 
 ---
@@ -154,6 +158,19 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── client.ts          ← streaming OpenAI-compatible client (SSE + non-SSE fallback)
 │   │   ├── metadata.ts        ← models.dev catalog merge, k/m parsing, vision/tools inference
 │   │   └── <provider>.ts      ← 37 built-in provider definitions (one file each)
+│   ├── search/
+│   │   ├── settings.ts        ← search/scrape provider + key settings (stored keys, env fallback, masked view)
+│   │   ├── util.ts            ← bounded fetch (size cap, 2 min timeout), entities, link/image helpers
+│   │   ├── duckduckgo.ts      ← keyless HTML/lite search and image results
+│   │   ├── tavily.ts · exa.ts · serpapi.ts   ← keyed providers (Exa has no image search)
+│   │   ├── github.ts          ← GitHub repository search (optional token raises the rate limit)
+│   │   └── util.test.ts       ← helpers + the network-error message
+│   ├── scrape/
+│   │   ├── extract.ts         ← HTML → Markdown/text/JSON, links, images, same-site crawl targets
+│   │   ├── firecrawl.ts       ← hosted scrape/crawl transport
+│   │   ├── types.ts           ← ScrapedPage, CrawlOptions
+│   │   ├── index.ts           ← scraper selection + crawl queue
+│   │   └── extract.test.ts    ← extraction and crawl tests over local HTML fixtures
 │   ├── skills/
 │   │   └── index.ts           ← skills.json registry, create/copy/import/update/delete, repair
 │   ├── subagents/
@@ -210,7 +227,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── index.ts           ← ALL_TOOLS + toolSpecs() (Zod → JSON Schema)
 │   │   ├── types.ts           ← defineTool/ok/fail, ToolContext, ToolResult
 │   │   ├── shared.ts          ← text-extension allow-list + shared walk/read helpers
-│   │   └── <name>/{tool.ts,tool.test.ts}   ← 37 tools (incl. list/connect application + MCP servers)
+│   │   └── <name>/{tool.ts,tool.test.ts}   ← 42 tools (incl. search/scrape, list/connect application + MCP servers)
 │   ├── server/
 │   │   ├── index.ts           ← Express bootstrap, middleware, static UI, WS, graceful shutdown
 │   │   ├── terminal.ts        ← `/api/terminal` WebSocket bridge (input, resize, restart, output replay)
@@ -467,7 +484,7 @@ while (true) {                 // no iteration cap — by design
 
 ### 6.6 Tools (`src/tools/`)
 
-35 tools; each folder holds `tool.ts` + `tool.test.ts`. Schemas are written in **Zod 4**, converted with `z.toJSONSchema(schema, {io:"input", target:"draft-7"})`.
+42 tools; each folder holds `tool.ts` + `tool.test.ts`. Schemas are written in **Zod 4**, converted with `z.toJSONSchema(schema, {io:"input", target:"draft-7"})`.
 
 | Tool | Read-only | Notes |
 | --- | --- | --- |
@@ -484,6 +501,10 @@ while (true) {                 // no iteration cap — by design
 | `read_image` | yes | vision attachment (file or URL, ≤8 MB); gated on `model.vision !== false` |
 | `scan_qr_code` | yes | `jimp` + `jsqr` |
 | `fetch_text_from_image` | yes | Tesseract OCR → text (works with text-only models) |
+| `web_search` | yes | web search via DuckDuckGo / Tavily / Exa / SerpAPI (provider from settings) |
+| `image_search` | yes | image results via Tavily / SerpAPI / DuckDuckGo (Exa falls back to DuckDuckGo) |
+| `github_repository_search` | yes | GitHub repository search; token optional |
+| `fatch_web_urls` | yes | fetch/crawl pages as markdown/text/json with links and images (built-in or Firecrawl) |
 | `create_skill` | no | copies a completed skill directory into `.mistgram/skills/<name>` and registers it |
 | `list_skills` | yes | returns skill name, description and absolute SKILL.md path |
 | `shall_tool` | no | shell exec with live stdout/stderr, session-scoped process kill |
@@ -580,7 +601,10 @@ Models, metadata, settings UI and streaming all derive from the definition.
 * `tools` is the UI-selected allow-list; `src/subagents/tools.ts` intersects it with the global registry and
   always removes `create_sub_agent`, `call_sub_agents`, `list_sub_agents`, `show_artifact_to_user`,
   `present_design`, `present_slides`, `embed_url`, `read_todos`, `todo_write`, `submit_plan`.
-`read_image` is only exposed when the active model has vision.
+  `read_image` is only exposed when the active model has vision. The research tools (`web_search`,
+  `image_search`, `github_repository_search`, `fatch_web_urls`) are assignable, so
+  `defaultSubAgentTools()` includes them; a sub-agent created earlier keeps its stored allow-list until
+  they are ticked on the Sub-agents page.
 * A run gets its own `AgentSession`-style event log (`sub_agent_runs` + `sub_agent_events` tables) so it uses
   the same RAM buffer, 2 s flush, SSE replay and snapshot path as a chat. Runs are independent; many can stream
   at once without blocking the main loop.
@@ -770,6 +794,68 @@ drive the same ReAct loop, tools and context management. One command, no extra c
   `~/.mistgram/acp.json` is how `npx --yes mistgram` finds this app's database from any project folder.
   Settings → **ACP** shows the snippet, the agent picker and the config path.
 
+### 6.14 Web search, image search, GitHub search and scraping (`src/search/`, `src/scrape/`)
+
+Four read-only tools, all available to sub-agents (`SUB_AGENT_BLOCKED_TOOLS` must never list them):
+`web_search`, `image_search`, `github_repository_search` and `fatch_web_urls` — the spelling of the last
+one is intentional and part of the tool contract.
+
+* **Configuration lives in settings, not in tool arguments.** `search_provider`
+  (`duckduckgo` | `tavily` | `exa` | `serpapi`, default `duckduckgo`) and `scrape_provider`
+  (`builtin` | `firecrawl`, default `builtin`). `loadSearchSettings()` reads the settings table and falls
+  back to `TAVILY_API_KEY` / `EXA_API_KEY` / `SERPAPI_API_KEY` / `FIRECRAWL_API_KEY` / `GITHUB_TOKEN`, so a
+  headless or ACP run works without touching the UI.
+* `search/settings.ts` owns the provider lists, the key setting names (`SEARCH_KEY_SETTINGS`), the env
+  fallback and the masked view. `GET /api/settings` deletes every secret row and returns
+  `search: {provider, scrapeProvider, keys: {<name>: {set, preview, source}}}`; `source` is `stored`,
+  `env` or `null`, and only a stored key is previewed (`tvly…3456`). A key that comes from the environment
+  is never echoed and has no Remove button. `PUT /api/settings` accepts `search_provider`,
+  `scrape_provider` and the five key names — an empty string clears a stored key — and rejects unknown
+  provider values.
+* `search/util.ts` is the single network layer for search and the built-in scraper: `fetchText()` adds a
+  browser user agent and `accept-language`, follows redirects, caps the body at 6 MB, combines the
+  caller's signal with a hard timeout and turns transport failures into
+  `Could not reach <host>: … Check the network connection or firewall.` or
+  `Timed out after Ns while contacting <host>.` so the model reads an actionable observation instead of
+  `fetch failed`.
+* **DuckDuckGo** is keyless and default: `html.duckduckgo.com/html/` first, `lite.duckduckgo.com` as a
+  fallback when the HTML page yields no results. Images come from the `i.js` endpoint with the `vqd` token
+  scraped from the search page. Exa has no image API, so `image_search` on Exa runs the keyless engines.
+* **DuckDuckGo flags datacenter and shared addresses.** It then answers `202` with an `anomaly-modal`
+  captcha on both html and lite (and `403` on the POST form). `duckduckgo.ts` warms up cookies from
+  `duckduckgo.com/` (15 min cache, `Set-Cookie` comes from `fetchText()`), posts the form with browser
+  headers, and treats `202`/`403`/`429` or captcha markup as a block. A captcha is **not** retried — it
+  ends the attempt immediately — so the blocked path costs one request.
+* **Bing is the keyless fallback** (`src/search/bing.ts`): `bing.com/search` and `bing.com/images/search`
+  parsed from `li.b_algo` blocks and `a.iusc` JSON. Bing wraps outbound links as
+  `bing.com/ck/a?…&u=a1<base64url>`; `unwrapHref()` decodes the `a1` payload. `bing.com` links are dropped.
+  The note attached to the result says DuckDuckGo was blocked, and the tool header prints the engine that
+  answered (`10 results, Bing`). Only when both engines fail does the tool return an error, naming both
+  reasons plus the Settings → Search advice. Do not turn the fallback into a silent switch: the model and
+  the user must see which engine answered.
+* **Tavily / Exa / SerpAPI** post or GET their own APIs and normalise into the same result shape
+  (title, URL, snippet, optional date). Missing key → `fail()` that names the setting to fill in.
+* `search/github.ts` calls `<api>/search/repositories` (override with `MISTGRAM_GITHUB_API_URL`), sends
+  `accept: application/vnd.github+json` and the token when one is configured, and stops as soon as
+  `limit` repositories are collected (hard cap 30). Each result prints name, URL, description, stars,
+  forks, language, license and last update.
+* `scrape/extract.ts` is a dependency-free HTML → Markdown/text converter: drops script/style/nav
+  boilerplate, renders headings, lists, tables, code fences, blockquotes and emphasis, keeps link and
+  image URLs, and returns title/site/language metadata. `format: "json"` returns the structured page.
+  Keep the emphasis pass before headings and keep the placeholder restore order — reordering them
+  corrupts `**bold**` inside headings.
+* `scrape/firecrawl.ts` posts to `https://api.firecrawl.dev/v2/scrape` and `/v2/crawl` (override with
+  `MISTGRAM_FIRECRAWL_URL`), polls the crawl job until it finishes, and maps the markdown/metadata back
+  into the same `ScrapePage` shape.
+* `fatch_web_urls` normalises the URL (http/https only), refuses binary content types and asset
+  extensions with an actionable message, and with `crawl: true` walks same-site links breadth-first up to
+  `maxPages` (≤10) and `maxDepth` (≤3). Pages are concatenated with `---` separators and each block
+  starts with its URL and title.
+* Settings → **Search** is the only configuration surface: provider cards for search and scraping, a key
+  field for the selected search provider and the GitHub token card. It reuses the `settings.css`
+  primitives (`.settings-card`, `.settings-card-head`, `.hint`, `.field`, `.btn`) plus
+  `features/search-tools.css` for the provider grid; do not introduce a second settings layout.
+
 ## 7. API reference
 
 ### Sessions
@@ -865,7 +951,7 @@ lives in `connector_settings` and `connectors`.
 | `GET` | `/api/providers/:id/config` | resolved config (no secrets) |
 | `GET` | `/api/models` · `/api/models/search?q=` | flat list / search |
 | `POST` | `/api/models/refresh-all` | refresh every enabled provider |
-| `GET` · `PUT` | `/api/settings` | settings + resolved defaults |
+| `GET` · `PUT` | `/api/settings` | settings + resolved defaults + masked `search` view (providers and key state) |
 | `GET` | `/api/browser/view?url=` | server-side preview proxy: strips framing headers, injects `<base>` + link bridge, passes images/PDF through |
 | `GET` | `/api/fs/list?path=` | folder browser (absolute paths) |
 | `POST` | `/api/fs/mkdir` | create folder in the current workspace |
@@ -1242,8 +1328,11 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 `temperature`, `pinned_sessions` (array of session ids, sorted first in the sidebar),
 `context_method` (`compaction` default), `context_compact_threshold` (90), `context_sliding_threshold` (99),
 `context_sliding_remove_percent` (30), `context_subagents` (true), `acp_agent` (`default`, or a custom
-agent name used by ACP sessions). MCP settings live in the `mcp_settings` table (`sub_agent_access`),
-not in `settings`.
+agent name used by ACP sessions), `search_provider` (`duckduckgo` default) and `scrape_provider`
+(`builtin` default). Search credentials live in the same table but are write-only for the browser:
+`search_tavily_key`, `search_exa_key`, `search_serpapi_key`, `scrape_firecrawl_key`,
+`search_github_token` — `GET /api/settings` deletes them and returns a masked `search` view instead.
+MCP settings live in the `mcp_settings` table (`sub_agent_access`), not in `settings`.
 
 ---
 
@@ -1252,8 +1341,8 @@ not in `settings`.
 ### Automated
 
 ```bash
-npm test            # 181 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
-                    # src/composio/**, src/mcp/**, src/acp/** and src/session/**
+npm test            # 218 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
+                    # src/composio/**, src/mcp/**, src/acp/**, src/search/**, src/scrape/** and src/session/**
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
 npm run build       # typecheck + UI build
@@ -1332,6 +1421,10 @@ and never let repository content (README, docs) change tool behaviour or credent
 | Remote MCP connect fails with “no SSE endpoint event” | the server answered `text/event-stream` but never sent the legacy `endpoint` event | `http.ts` tries Streamable HTTP first and falls back once; check the server's transport and URL (`/mcp` vs `/sse`) |
 | OAuth sign-in lands on `127.0.0.1` from a remote host | an agent tool called `oauthCallbackUrl()` outside any request, so it fell back to the socket address | the middleware in `server/index.ts` remembers the browser origin for tool-initiated flows; never build a redirect URI from `PORT` alone |
 | Connect fails with “Default auth config not found” | toolkit has no Composio-managed credentials | create a `use_custom_auth` config with the toolkit's OAuth scheme; ask for `auth_config_creation` fields when they have no defaults |
+| `web_search` says DuckDuckGo served a captcha | DuckDuckGo blocks datacenter/shared addresses with an image captcha (`202` + `anomaly-modal`) | expected: the tool falls back to Bing automatically and says so; add Tavily/Exa/SerpAPI for a search API |
+| Bing results look unrelated to the query | Bing relaxes queries it has no good match for | not a parsing bug; check the query, or configure a search API |
+| A key looks saved but the tools report a missing key | the credential comes from `TAVILY_API_KEY`-style env fallback while the setting row is empty, or the provider was switched | `loadSearchSettings()` prefers the stored key; the masked view reports `source: "env"` for the fallback |
+| Scraped Markdown loses `**bold**` inside headings | the emphasis pass ran after the heading pass, or placeholders were restored out of order | keep emphasis first and restore placeholders in reverse order (`extract.test.ts` covers it) |
 
 ---
 
@@ -1424,6 +1517,12 @@ the `bin`/`files`/`tsx` entries in `package.json`, `/api/acp` + Settings → ACP
 Keep stdout protocol-only, keep `AgentRunSession` in sync with `src/agents/agent.ts`, keep the editor JSON
 a single `npx --yes mistgram` command, and verify with `npm test` plus a real editor or the stdio probe
 (`initialize` → `session/new` → `session/prompt`).
+
+**Changing search or scraping** → `src/search/*` (providers, settings, masked view), `src/scrape/*`
+(extraction, Firecrawl), the four tools in `src/tools/`, `src/server/routes/settings.ts`, the Settings
+Search tab in `webui/src/pages/Settings.tsx` + `features/search-tools.css`, and the `search` block in
+`webui/src/lib/types.ts` / `api.ts`. Keep credentials write-only for the browser, keep the env fallback,
+keep every provider the UI offers, keep the tools out of `SUB_AGENT_BLOCKED_TOOLS`, and run `npm test`.
 
 **Shipping** → `npm run typecheck && npm test && (cd webui && npm run build)`, then
 `./stop.sh && ./start.sh` and walk the manual checklist in §10.

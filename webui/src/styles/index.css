@@ -39,6 +39,7 @@
 
 /* Settings, providers and the workspace picker */
 @import "./features/settings.css";
+@import "./features/search-tools.css";
 @import "./features/providers.css";
 @import "./components/popovers.css";
 

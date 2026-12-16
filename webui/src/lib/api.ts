@@ -24,6 +24,7 @@ import type {
   ModelInfo,
   ProviderSummary,
   QueuedPrompt,
+  SearchConfigView,
   SearchResult,
   SessionMeta,
   UserInputAnswer,
@@ -262,7 +263,11 @@ export const api = {
   saveAcpAgent: (agent: string) =>
     request<AcpOverview>("/acp", { method: "PUT", body: JSON.stringify({ agent }) }),
   syncAcp: () => request<AcpOverview>("/acp/sync", { method: "POST" }),
-  saveSettings: (body: Record<string, unknown>) => request<{ settings: SettingsResponse["settings"] }>("/settings", { method: "PUT", body: JSON.stringify(body) }),
+  saveSettings: (body: Record<string, unknown>) =>
+    request<{ settings: SettingsResponse["settings"]; search?: SearchConfigView }>("/settings", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
 
   dirs: (path?: string) => request<DirListing>(`/fs/list${path ? `?path=${encodeURIComponent(path)}` : ""}`),
   mkdir: (path: string, name: string) => request<{ ok: boolean; path: string }>("/fs/mkdir", { method: "POST", body: JSON.stringify({ path, name }) }),
