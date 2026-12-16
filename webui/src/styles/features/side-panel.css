@@ -1,0 +1,114 @@
+/* expanded side panel */
+
+.side-panel {
+  width: min(320px, 40vw);
+  min-width: 280px;
+  max-width: 100%;
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.side-panel.full {
+  width: min(720px, 62vw);
+  min-width: 420px;
+}
+
+.side-panel-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 46px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.side-panel-head .side-panel-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.side-panel-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.side-panel-back {
+  margin-left: -4px;
+}
+
+.side-panel-menu {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px 14px;
+  overflow: auto;
+}
+
+.side-panel-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 11px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: left;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.side-panel-menu-item:hover {
+  border-color: var(--line);
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.side-panel-menu-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.side-panel-menu-arrow {
+  margin-left: auto;
+  color: var(--faint);
+  transform: rotate(180deg);
+}
+
+.side-panel-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  overflow: hidden;
+}
+
+.side-panel-body.presenting {
+  padding: 12px;
+}
+
+.side-panel-body.terminal-body {
+  padding: 0;
+}
+

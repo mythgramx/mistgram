@@ -1,0 +1,251 @@
+/* ---------- browser panel ---------- */
+
+.side-panel-body.browser-body {
+  padding: 0;
+}
+
+.browser-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--bg);
+}
+
+.browser-toolbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.browser-url {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 5px 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--faint);
+}
+
+.browser-url:focus-within {
+  border-color: var(--line-strong);
+}
+
+.browser-url input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.browser-go {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--active);
+  color: var(--fg);
+  font-size: 11.5px;
+}
+
+.browser-go:hover {
+  background: var(--line-strong);
+}
+
+.browser-chips {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.browser-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.browser-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  max-width: 200px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.browser-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-chip:hover {
+  color: var(--fg);
+}
+
+.browser-chip.active {
+  border-color: var(--line-strong);
+  background: var(--active);
+  color: var(--fg);
+}
+
+.browser-hint {
+  flex: none;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 11.5px;
+}
+
+.browser-hint.warn {
+  color: var(--warn);
+}
+
+.browser-hint.error {
+  color: #ffb3ae;
+}
+
+.browser-frame-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.browser-loading {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.72);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.browser-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: #fff;
+}
+
+.browser-foot {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--line);
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.browser-foot-url {
+  max-width: 45%;
+  overflow: hidden;
+  font-family: var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-foot-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--faint);
+  text-align: center;
+}
+
+.browser-empty strong {
+  color: var(--fg);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.browser-empty span {
+  max-width: 320px;
+  font-size: 12.5px;
+}
+
+.browser-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 10px;
+  text-align: left;
+}
+
+.browser-list-head {
+  padding: 0 4px 2px;
+  color: var(--faint);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.browser-list-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.browser-list-item:hover {
+  border-color: var(--line-strong);
+  color: var(--fg);
+}
+
+.browser-list-url {
+  overflow: hidden;
+  font-family: var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-external[aria-disabled="true"] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+

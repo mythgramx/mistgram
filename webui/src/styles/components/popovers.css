@@ -1,0 +1,105 @@
+/* ---------- workspace popover ---------- */
+
+.picker-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.picker-shell {
+  width: min(460px, 100%);
+}
+
+.picker-shell .popover {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  max-height: min(560px, 80vh);
+  overflow-y: auto;
+}
+
+.popover {
+  position: absolute;
+  z-index: 30;
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.8);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.popover-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.path {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.dir-list {
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px;
+}
+
+.dir {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-align: left;
+}
+
+.dir:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.dir .name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--fg);
+  padding: 9px 14px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  z-index: 80;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+}
+

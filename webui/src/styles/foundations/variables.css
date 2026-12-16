@@ -1,0 +1,50 @@
+/* Mistgram — monochrome dark interface. */
+
+:root {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #121212;
+  --surface-2: #0a0a0a;
+  --surface-3: #101010;
+  --line: #1f1f1f;
+  --line-strong: #2a2a2a;
+  --fg: #ededed;
+  --muted: #a1a1a1;
+  --faint: #808080;
+  --hover: rgba(255, 255, 255, 0.07);
+  --active: rgba(255, 255, 255, 0.12);
+  --btn: #ededed;
+  --danger: #ff5f56;
+  --warn: #d8b45a;
+  --ok: #3ddc84;
+  --radius: 16px;
+  --radius-sm: 8px;
+  --ui-scale: 1;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: Geist, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+@media (min-width: 1280px) {
+  :root {
+    --ui-scale: 1.08;
+  }
+}
+
+@media (min-width: 1600px) {
+  :root {
+    --ui-scale: 1.14;
+  }
+}
+
+@media (min-width: 1920px) {
+  :root {
+    --ui-scale: 1.18;
+  }
+}
+
+@media (min-width: 2560px) {
+  :root {
+    --ui-scale: 1.3;
+  }
+}
+

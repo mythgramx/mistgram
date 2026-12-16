@@ -1,0 +1,341 @@
+/* ---------- context management ---------- */
+
+.context-runs-btn {
+  position: relative;
+}
+
+.context-runs-live {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #5eb0ff;
+  box-shadow: 0 0 0 2px #000;
+}
+
+.context-runs-count {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--line-strong);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 8.5px;
+  line-height: 11px;
+  text-align: center;
+}
+
+.context-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: rgba(0, 0, 0, 0.66);
+  backdrop-filter: blur(2px);
+}
+
+.context-dialog {
+  width: min(1080px, 100%);
+  height: min(760px, 100%);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface-2);
+  box-shadow: 0 30px 100px rgba(0, 0, 0, 0.85);
+  overflow: hidden;
+}
+
+.context-dialog-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px 12px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.context-dialog-title {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.context-dialog-title svg {
+  color: var(--muted);
+}
+
+.context-dialog-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+}
+
+.context-run-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  overflow: auto;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.context-run-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 11px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.context-run-item:hover {
+  background: var(--hover);
+}
+
+.context-run-item.active {
+  background: var(--surface-3);
+  border-color: var(--line-strong);
+  color: var(--fg);
+}
+
+.context-run-item-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.context-run-item-method {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: capitalize;
+}
+
+.context-run-item-meta {
+  font-size: 10.5px;
+  color: var(--faint);
+}
+
+.context-run-item-tokens {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.context-run-detail {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px 0;
+}
+
+.context-run-live {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.context-run-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.context-run-head-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.context-run-head-main strong {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.context-run-kicker {
+  color: var(--faint);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.context-run-id {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.context-run-stats {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.context-run-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.context-run-stats span {
+  color: var(--faint);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.context-run-stats strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.context-run-thread {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0 -16px;
+  border-top: 1px solid var(--line);
+}
+
+.context-run-thread .thread-inner {
+  padding: 16px 18px 28px;
+}
+
+.context-method-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.context-method-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  text-align: left;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.context-method-card:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.context-method-card.active {
+  border-color: var(--line-strong);
+  background: var(--surface-3);
+  color: var(--fg);
+}
+
+.context-method-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.context-method-card-head strong {
+  font-weight: 500;
+}
+
+.context-method-card-head svg {
+  color: var(--fg);
+}
+
+.context-method-card-desc {
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.context-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.context-toggle input {
+  margin-top: 2px;
+  accent-color: var(--fg);
+}
+
+.context-toggle > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.context-toggle strong {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.context-toggle span span {
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+@media (max-width: 900px) {
+  .context-dialog-body {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+
+  .context-run-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+

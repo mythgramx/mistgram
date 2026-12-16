@@ -1,0 +1,87 @@
+/*
+ * Mistgram stylesheet entry point.
+ *
+ * The original single-file stylesheet was split into ordered modules. Imports
+ * below follow the original top-to-bottom order exactly, so the cascade,
+ * specificity and override behaviour are unchanged. Add new rules to the module
+ * that owns the feature, and keep this list ordered by position in the cascade.
+ */
+
+/* Foundations: design tokens, reset, app shell */
+@import "./foundations/variables.css";
+@import "./foundations/reset.css";
+@import "./foundations/layout.css";
+
+/* Sidebar, chat details menu and the base dialog */
+@import "./features/sidebar.css";
+@import "./features/chat-menu.css";
+@import "./components/modals.css";
+
+/* Shared controls and the home screen */
+@import "./components/controls.css";
+@import "./features/home.css";
+
+/* Prompt box and composer chrome */
+@import "./features/prompt.css";
+
+/* Chat surface: header, context, messages, streaming, tools, composer */
+@import "./features/chat.css";
+@import "./features/chat-actions.css";
+@import "./features/context.css";
+@import "./features/messages.css";
+@import "./features/streaming.css";
+@import "./features/tools.css";
+@import "./features/composer.css";
+
+/* Content rendering: markdown and the highlight.js theme */
+@import "./features/markdown.css";
+@import "./vendor/highlight.css";
+
+/* Settings, providers and the workspace picker */
+@import "./features/settings.css";
+@import "./features/providers.css";
+@import "./components/popovers.css";
+
+/* Motion keyframes and global responsive rules */
+@import "./utilities/animations.css";
+@import "./utilities/responsive.css";
+
+/* Chat dialogs, search, archive, side by side, chat import */
+@import "./features/chat-dialogs.css";
+@import "./features/search.css";
+@import "./features/archive.css";
+@import "./features/side-by-side.css";
+@import "./features/settings-import.css";
+
+/* Late responsive overrides and the reduced-motion switch */
+@import "./utilities/responsive-overrides.css";
+
+/* Skills, workspace shell, side panel and terminal */
+@import "./features/skills.css";
+@import "./features/workspace.css";
+@import "./features/side-panel.css";
+@import "./features/terminal.css";
+
+/* Panels, artifacts, slides, design, files and presentation cards */
+@import "./components/panel.css";
+@import "./features/artifacts.css";
+@import "./features/slides.css";
+@import "./features/design.css";
+@import "./features/asset-dialogs.css";
+@import "./features/files.css";
+@import "./features/presentation-cards.css";
+
+/* Sub-agents, context runs and attachments */
+@import "./features/sub-agents.css";
+@import "./features/context-runs.css";
+@import "./features/attachments.css";
+
+/* User input requests, todos and embedded URLs */
+@import "./features/user-input.css";
+@import "./features/todos.css";
+@import "./features/embedded-url.css";
+
+/* Browser panel, plan review and connectors */
+@import "./features/browser.css";
+@import "./features/plan-review.css";
+@import "./features/connectors.css";

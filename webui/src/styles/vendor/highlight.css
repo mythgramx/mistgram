@@ -1,0 +1,55 @@
+/* highlight.js — dark, muted */
+.hljs-comment,
+.hljs-quote {
+  color: #6a6a6a;
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-doctag,
+.hljs-formula {
+  color: #c792ea;
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute,
+.hljs-meta .hljs-string {
+  color: #9ecb8a;
+}
+.hljs-number,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-type,
+.hljs-selector-class,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+  color: #f0a868;
+}
+.hljs-title,
+.hljs-section,
+.hljs-title.class_,
+.hljs-title.function_ {
+  color: #82aaff;
+}
+.hljs-built_in,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-attr {
+  color: #7fdbca;
+}
+.hljs-name,
+.hljs-tag {
+  color: #ff6b6b;
+}
+.hljs-deletion {
+  color: #ff6b6b;
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 600;
+}
+

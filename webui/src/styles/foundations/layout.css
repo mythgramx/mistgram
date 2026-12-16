@@ -1,0 +1,69 @@
+/* ---------- layout ---------- */
+
+.app {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  zoom: var(--ui-scale);
+}
+
+/* ---------- resizable panes ---------- */
+
+.resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  z-index: 40;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+.resize-handle.left {
+  left: 0;
+}
+
+.resize-handle.right {
+  right: 0;
+}
+
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background 0.12s;
+}
+
+.resize-handle:hover::after,
+.resize-handle:focus-visible::after,
+body.resizing-sidebar .resize-handle::after {
+  background: var(--line-strong);
+}
+
+@media (pointer: coarse) {
+  .resize-handle {
+    width: 16px;
+  }
+
+  .resize-handle::after {
+    width: 2px;
+    background: var(--line-strong);
+    opacity: 0.55;
+  }
+}
+
+body.resizing-sidebar,
+body.resizing-sidebar * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+

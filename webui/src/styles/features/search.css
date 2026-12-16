@@ -1,0 +1,247 @@
+/* ---------- global search ---------- */
+
+.search-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh 24px 24px;
+  background: rgba(0, 0, 0, 0.66);
+  backdrop-filter: blur(3px);
+}
+
+.search-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100%);
+  max-height: min(76vh, 760px);
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface-2);
+  box-shadow: 0 30px 100px rgba(0, 0, 0, 0.85);
+  animation: search-in 0.14s ease both;
+}
+
+@keyframes search-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.search-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.search-head input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font-size: 15px;
+}
+
+.search-head input::placeholder {
+  color: var(--faint);
+}
+
+.search-scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.search-scope button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.search-scope button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.search-scope button.active {
+  background: var(--active);
+  border-color: var(--line-strong);
+  color: var(--fg);
+}
+
+.search-scope button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.search-scope-label {
+  margin-left: auto;
+  max-width: 55%;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-results {
+  min-height: 120px;
+  padding: 8px;
+  overflow-y: auto;
+}
+
+.search-hint {
+  padding: 20px 14px;
+  color: var(--faint);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.search-group {
+  padding: 4px 0 8px;
+}
+
+.search-group-title {
+  padding: 8px 10px 4px;
+  color: var(--faint);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-result {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  text-align: left;
+  transition: background 0.12s, color 0.12s;
+}
+
+.search-result:hover,
+.search-result.active {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.search-role {
+  padding-top: 2px;
+  color: var(--faint);
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.search-role.user {
+  color: #8fc7ff;
+}
+
+.search-role.assistant {
+  color: #d8d8d8;
+}
+
+.search-role.tool {
+  color: var(--warn);
+}
+
+.search-snippet {
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.search-snippet mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.18);
+  color: var(--fg);
+}
+
+.search-time {
+  padding-top: 2px;
+  color: var(--faint);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.search-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--faint);
+  font-size: 10.5px;
+}
+
+.search-foot kbd,
+.search-hint kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 9.5px;
+}
+
+/* ---------- searched-message flash ---------- */
+
+.message-focus {
+  border-radius: 10px;
+  animation: message-focus-pulse 2.4s ease;
+}
+
+@keyframes message-focus-pulse {
+  0% {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.06);
+  }
+  70% {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.02);
+  }
+  100% {
+    box-shadow: inset 0 0 0 1px transparent;
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-focus {
+    animation: none;
+    background: var(--hover);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+}
+

@@ -1,0 +1,93 @@
+/* ---------- motion ---------- */
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes working-bounce {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(0.8);
+  }
+  62% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes working-ring {
+  0% {
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+      0 0 0 0 rgba(34, 211, 238, 0.75);
+  }
+  60% {
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+      0 0 0 6px rgba(34, 211, 238, 0);
+  }
+  100% {
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+      0 0 0 6px rgba(34, 211, 238, 0);
+  }
+}
+
+@keyframes working-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes working-hue {
+  0% {
+    filter: blur(0.9px) saturate(1.7) contrast(1.08) hue-rotate(0deg);
+  }
+  100% {
+    filter: blur(0.9px) saturate(1.8) contrast(1.1) hue-rotate(60deg);
+  }
+}
+
+@keyframes working-flash {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  16% {
+    opacity: 0.8;
+    transform: scale(0.94);
+  }
+  34% {
+    opacity: 0.12;
+    transform: scale(1.08);
+  }
+  50% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes working-shine {
+  0% {
+    background-position: 0% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+

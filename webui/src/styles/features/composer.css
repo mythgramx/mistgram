@@ -1,0 +1,13 @@
+/* ---------- composer ---------- */
+
+.composer {
+  flex: none;
+  padding: 12px 24px 16px;
+  background: var(--bg);
+}
+
+.composer-inner {
+  width: min(760px, 100%);
+  margin: 0 auto;
+}
+

@@ -1,0 +1,49 @@
+/* ---------- settings import ---------- */
+
+.import-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 20px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--faint);
+  text-align: center;
+}
+
+.import-drop strong {
+  color: var(--fg);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.import-drop span {
+  max-width: 420px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.import-drop .btn {
+  margin-top: 4px;
+}
+
+.import-success {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid rgba(61, 220, 132, 0.25);
+  border-radius: 9px;
+  background: rgba(61, 220, 132, 0.08);
+  color: #b9f5d1;
+  font-size: 12px;
+}
+
+.import-success span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+

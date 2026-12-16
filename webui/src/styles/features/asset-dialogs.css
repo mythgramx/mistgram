@@ -1,0 +1,95 @@
+/* asset dialogs */
+
+.asset-dialog {
+  width: min(560px, 100%);
+  max-height: 92vh;
+  overflow: auto;
+}
+
+.asset-dialog.wide {
+  width: min(1120px, 96vw);
+}
+
+.slide-present-dialog {
+  width: min(1180px, 96vw);
+  max-height: 94vh;
+}
+
+.asset-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.asset-dialog-head .confirm-text {
+  margin: 4px 0 0;
+}
+
+.format-options {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 12px 0 14px;
+}
+
+.format-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  text-align: left;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.format-option:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+
+.format-option.active {
+  border-color: #ededed;
+  background: var(--surface-2);
+}
+
+.format-option-label {
+  color: var(--fg);
+  font-size: 12.5px;
+}
+
+.format-option-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.asset-progress {
+  position: relative;
+  height: 28px;
+  margin: 10px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.asset-progress-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(255, 255, 255, 0.14);
+  transition: width 0.18s ease;
+}
+
+.asset-progress-label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--muted);
+  font-size: 11px;
+}
+

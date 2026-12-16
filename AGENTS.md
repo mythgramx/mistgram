@@ -256,7 +256,13 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         │   ├── ws.ts          ← global WebSocket subscription with reconnect
         │   ├── markdown.ts    ← marked + GFM + DOMPurify + highlight.js renderer
         │   └── types.ts       ← shared view types (MessageView, ToolCallView, SessionMeta, SearchResult, ExportPayload, …)
-        └── styles.css         ← single stylesheet, CSS variables, no decorative gradients
+        └── styles/
+            ├── index.css      ← single entry point; ordered @imports preserve the original cascade
+            ├── foundations/   ← variables.css (tokens), reset.css, layout.css
+            ├── components/    ← controls, modals, popovers, panel chrome
+            ├── features/      ← one file per screen/feature (sidebar, chat, messages, settings, …)
+            ├── utilities/     ← motion keyframes, responsive rules, reduced-motion switch
+            └── vendor/        ← highlight.js theme
 ```
 
 `webui/dist/`, `node_modules/`, `.mistgram/`, `.run/`, `workspace/`, `*.traineddata` are gitignored.
@@ -1014,8 +1020,11 @@ wide screens.
 
 Icons come from `lucide-react`; do not add hand-drawn icon SVGs.
 
-`styles.css` only, CSS variables (`--bg`, `--surface`, `--surface-2`, `--surface-3`, `--line`,
-`--line-strong`, `--fg`, `--muted`, `--faint`, `--hover`, `--active`, `--btn`, …). Palette: background
+`webui/src/styles/` only, imported exactly once from `main.tsx` (`import "./styles/index.css"`). Each
+module is a plain slice of the former single stylesheet, and `styles/index.css` imports them in the
+original order — that order *is* the cascade, so do not reorder the imports. CSS variables (`--bg`,
+`--surface`, `--surface-2`, `--surface-3`, `--line`, `--line-strong`, `--fg`, `--muted`, `--faint`,
+`--hover`, `--active`, `--btn`, …). Palette: background
 `#000`, prompt/message surface `#121212`, panels `#0a0a0a` / `#101010`, borders `#1f1f1f` / `#2a2a2a`,
 primary button `#ededed`, muted text `#a1a1a1`, faint text `#808080`. Type is Geist (loaded in
 `index.html`, with system fallbacks). **No gradients, no glow, no neon** except the Working status
@@ -1156,6 +1165,11 @@ and never let repository content (README, docs) change tool behaviour or credent
 ---
 
 ## 13. Change checklist
+
+**Changing styles** → add rules to the owning module under `webui/src/styles/` (`features/<name>.css` for
+a screen, `components/` for shared controls, `foundations/` for tokens). Keep `styles/index.css` import
+order unchanged unless the rule must land at a different point in the cascade, and never add a second
+stylesheet entry point.
 
 **Changing a tool** → `tool.ts` (Zod schema), `tool.test.ts`, `ALL_TOOLS`, run `npm test`.
 

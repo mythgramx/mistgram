@@ -1,0 +1,50 @@
+@media (max-width: 980px) {
+  .side-topbar {
+    flex-wrap: wrap;
+  }
+
+  .side-selects {
+    width: 100%;
+  }
+
+  .side-select-label {
+    flex: 1;
+  }
+
+  .side-select-label select {
+    width: 100%;
+    max-width: none;
+  }
+
+  .side-grid {
+    flex-direction: column;
+  }
+
+  .side-pane + .side-pane {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .details-dialog .settings-meta > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .search-result {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .search-time {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+

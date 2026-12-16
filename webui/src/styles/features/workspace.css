@@ -1,0 +1,62 @@
+/* ---------- artifacts, slides, design & side panel ---------- */
+
+@keyframes asset-spin {
+  to { transform: rotate(360deg); }
+}
+
+.spin {
+  animation: asset-spin 0.9s linear infinite;
+}
+
+.mono-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.chat-shell {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chat-column {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* right navigation rail, mirroring the left app rail */
+
+.panel-rail {
+  width: 52px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 0;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.panel-rail .rail-btn::after {
+  left: auto;
+  right: calc(100% + 10px);
+}
+
+.panel-rail-divider {
+  width: 22px;
+  height: 1px;
+  margin: 4px 0;
+  background: var(--line);
+}
+

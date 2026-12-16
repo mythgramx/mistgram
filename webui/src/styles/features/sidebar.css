@@ -1,0 +1,369 @@
+/* ---------- rail ---------- */
+
+.rail {
+  width: 52px;
+  max-width: 100%;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+  background: var(--bg);
+  position: relative;
+  z-index: 10;
+  overflow: visible;
+  transition: width 0.18s ease;
+}
+
+.rail.resizing {
+  transition: none;
+}
+
+.rail.open {
+  width: 284px;
+  overflow: hidden;
+}
+
+.rail-collapsed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 12px 0;
+  flex: none;
+}
+
+.rail.open .rail-collapsed {
+  display: none;
+}
+
+.rail-expanded {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 14px 12px;
+}
+
+.rail.open .rail-expanded {
+  display: flex;
+}
+
+.rail-brand {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 8px;
+}
+
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  color: var(--fg);
+}
+
+.brand-mark svg {
+  display: block;
+}
+
+.rail-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--muted);
+  background: transparent;
+  transition: background 0.15s, color 0.15s;
+}
+
+.rail-btn:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.rail-btn.active {
+  background: var(--active);
+  color: var(--fg);
+}
+
+.rail-btn:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+
+.rail-btn svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 2.75;
+}
+
+.rail-btn::after {
+  content: attr(data-label);
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  z-index: 20;
+  transform: translateY(-50%);
+  padding: 6px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.1s;
+}
+
+.rail-btn:hover::after,
+.rail-btn:focus-visible::after {
+  opacity: 1;
+  transition-delay: 0.25s;
+}
+
+.rail-spacer {
+  flex: 1;
+}
+
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 4px 6px;
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.sidebar-brand .brand-mark {
+  width: 24px;
+  height: 24px;
+}
+
+.sidebar-section {
+  position: relative;
+  width: fit-content;
+  padding: 10px 4px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--muted);
+}
+
+.sidebar-section-shine {
+  position: absolute;
+  inset: 0;
+  padding: inherit;
+  color: #fff;
+  clip-path: polygon(-32% 0, -12% 0, -6% 100%, -26% 100%);
+  animation: sidebar-shine 1.4s linear infinite;
+  z-index: 1;
+  pointer-events: none;
+}
+
+@keyframes sidebar-shine {
+  0% {
+    clip-path: polygon(-32% 0, -12% 0, -6% 100%, -26% 100%);
+  }
+  100% {
+    clip-path: polygon(132% 0, 112% 0, 106% 100%, 126% 100%);
+  }
+}
+
+.sidebar-footer {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-action {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+  transition: background 0.12s, color 0.12s;
+}
+
+.sidebar-action:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.sidebar-action.active {
+  background: var(--active);
+  color: var(--fg);
+}
+
+.new-chat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.new-chat:hover {
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+
+.new-chat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kbd {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--faint);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.session-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0;
+}
+
+.session-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.session-group + .session-group {
+  margin-top: 12px;
+}
+
+.session-group-label {
+  padding: 8px 10px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--faint);
+  letter-spacing: 0.01em;
+}
+
+.session-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.session-item:focus-visible,
+.session-more:focus-visible {
+  outline: 1px solid var(--line-strong);
+  outline-offset: -1px;
+}
+
+.session-item:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.session-item.active {
+  background: var(--active);
+  color: var(--fg);
+}
+
+.pin-mark {
+  flex: none;
+  color: var(--muted);
+  opacity: 1;
+  stroke-width: 2.75;
+}
+
+.session-icon {
+  flex: none;
+  opacity: 0.9;
+  transition: opacity 0.12s;
+}
+
+.session-item:hover .session-icon,
+.session-item.active .session-icon {
+  opacity: 1;
+}
+
+.session-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-time {
+  font-size: 10.5px;
+  color: var(--faint);
+  flex: none;
+}
+
+.session-more {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 5px;
+  color: var(--muted);
+  opacity: 1;
+  transition: background 0.12s, color 0.12s, opacity 0.12s;
+}
+
+.session-item:hover .session-more,
+.session-item.active .session-more,
+.session-more:focus-visible,
+.session-more[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.session-more:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+

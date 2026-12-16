@@ -1,0 +1,112 @@
+/* inline presentations in the conversation */
+
+.tool-present {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0 2px 26px;
+  min-width: 0;
+}
+
+/* slide presentation cards */
+
+.slide-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.slide-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.slide-card-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-3);
+  color: var(--muted);
+}
+
+.slide-card-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.slide-card-title {
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slide-card-meta {
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.slide-card-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 11px;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.slide-card-open:hover {
+  border-color: #3a3a3a;
+  background: var(--hover);
+}
+
+@media (max-width: 900px) {
+  .side-panel {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 30;
+    width: min(94vw, 340px);
+    max-width: 94vw;
+    box-shadow: -24px 0 60px rgba(0, 0, 0, 0.7);
+  }
+
+  .side-panel.full,
+  .side-panel.presenting {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .asset-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tool-present {
+    margin-left: 0;
+  }
+}
+

@@ -1,0 +1,529 @@
+/* ---- Connectors ------------------------------------------------------- */
+
+.connector-error {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid #4a2424;
+  border-radius: 10px;
+  background: #1a0f0f;
+  color: #f2b8b8;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.connector-key-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #8fd18f;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.connector-setup-card {
+  margin-bottom: 18px;
+}
+
+.connector-setup-actions {
+  gap: 8px;
+}
+
+.connector-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.connector-toolbar .search {
+  flex: 1;
+  min-width: 200px;
+}
+
+.connector-filters {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-3);
+}
+
+.connector-filter {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12px;
+  transition: background 0.12s, color 0.12s;
+}
+
+.connector-filter:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.connector-filter.active {
+  background: var(--active);
+  color: var(--fg);
+}
+
+.connector-counts {
+  display: flex;
+  gap: 12px;
+  color: var(--faint);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.connector-global-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-3);
+  cursor: pointer;
+}
+
+.connector-global-toggle input {
+  margin-top: 2px;
+  accent-color: var(--fg);
+}
+
+.connector-global-toggle > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.connector-global-toggle strong {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.connector-global-toggle span span {
+  color: var(--faint);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.connector-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.connector-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-3);
+  content-visibility: auto;
+  contain-intrinsic-size: 190px;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.connector-card:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+
+.connector-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.connector-logo {
+  flex: none;
+  border-radius: 8px;
+  object-fit: contain;
+  background: #fff;
+  border: 1px solid var(--line);
+}
+
+.connector-logo.fallback {
+  display: inline-grid;
+  place-items: center;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.connector-card-title {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.connector-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connector-slug {
+  font-size: 10.5px;
+  color: var(--faint);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connector-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  border: 1px solid var(--line);
+  color: var(--faint);
+}
+
+.connector-badge.connected {
+  color: #9adf9a;
+  border-color: #264a26;
+  background: #0e170e;
+}
+
+.connector-description {
+  margin: 0;
+  min-height: 34px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.connector-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  color: var(--faint);
+  font-size: 10px;
+}
+
+.connector-meta > span {
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connector-meta .connector-oauth {
+  color: var(--muted);
+}
+
+.connector-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.connector-subagent-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--faint);
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.connector-subagent-toggle input {
+  accent-color: var(--fg);
+}
+
+.connector-subagent-toggle input:disabled {
+  opacity: 0.4;
+}
+
+.connector-subagent-toggle input:disabled + span {
+  opacity: 0.55;
+}
+
+.connector-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.connector-card-actions .btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
+.connector-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--faint);
+  font-size: 10.5px;
+}
+
+.connector-card-note {
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.connector-empty-setup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 18px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  color: var(--faint);
+}
+
+.connector-empty-setup strong {
+  display: block;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.connector-empty-setup span {
+  font-size: 11.5px;
+}
+
+/* Chat card emitted by connect_applications_connectors */
+
+.connector-connect-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.connector-connect-list .connector-connect-card {
+  margin-top: 0;
+}
+
+.connector-connect-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-3);
+}
+
+.connector-connect-card.connected {
+  border-color: #264a26;
+  background: #0e170e;
+}
+
+.connector-connect-card.failed {
+  border-color: #4a2424;
+}
+
+.connector-connect-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.connector-connect-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connector-connect-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.connector-connect-message {
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.connector-connect-btn {
+  flex: none;
+  height: 30px;
+  padding: 0 11px;
+  font-size: 11.5px;
+  text-decoration: none;
+}
+
+.connector-connect-done {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  color: #9adf9a;
+  border: 1px solid #264a26;
+}
+
+.connector-auth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.72);
+}
+
+.connector-auth-dialog {
+  width: min(560px, 100%);
+  max-height: min(760px, 90vh);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+}
+
+.connector-auth-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.connector-auth-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.connector-auth-head h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.connector-auth-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.connector-auth-scheme {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.connector-auth-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.connector-auth-fields .field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.connector-auth-fields .field > span {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.connector-auth-fields .field small {
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.connector-auth-fields .field input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.connector-auth-fields .field input:focus {
+  border-color: #3a3a3a;
+}
+
+.connector-auth-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-decoration: none;
+}
+
+.connector-auth-hint:hover {
+  color: var(--fg);
+}
+
+@media (max-width: 720px) {
+  .connector-toolbar {
+    align-items: stretch;
+  }
+
+  .connector-counts {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .connector-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
