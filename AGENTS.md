@@ -61,7 +61,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio + mcp + session suite  (154 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + mcp + session suite  (158 tests)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
 npm run build                   # typecheck + vite build into webui/dist (backend serves it)
@@ -670,9 +670,11 @@ Models, metadata, settings UI and streaming all derive from the definition.
   when the server answers with `text/event-stream`. Both send `Accept: application/json, text/event-stream`.
 * **OAuth** (`oauth.ts`): RFC 8414/9728 discovery (`/.well-known/oauth-protected-resource`,
   `/.well-known/oauth-authorization-server`, `/.well-known/openid-configuration`), RFC 7591 dynamic client
-  registration, PKCE S256, and refresh tokens. The redirect URI is `<publicBaseUrl>/api/mcp/oauth/callback`;
-  `public-url.ts` derives the base from `X-Forwarded-Proto/Host`, then `Host`, then `PORT` so the flow works
-  behind the Vite proxy and cloud preview hosts. Tokens are stored per server and refreshed before expiry.
+  registration, PKCE S256, and refresh tokens. The redirect URI is `<publicBaseUrl>/api/mcp/oauth/callback`.
+  `public-url.ts` derives it from `X-Forwarded-Proto/Host`, then `Host` (`requestBaseUrl`), but agent tools run
+  outside any request — so a server middleware calls `rememberPublicBaseUrl()` on every request and
+  `publicBaseUrl()` uses that learned origin (a non-loopback origin wins over a later loopback health check).
+  `MISTGRAM_PUBLIC_URL` overrides everything. Tokens are stored per server and refreshed before expiry.
 * **Exposed names** are `<slug>__<tool>` where the slug is the lowercased server name with non-alphanumerics
   collapsed to `_`; the whole name is clipped to 64 chars because providers reject longer function names.
   `manager.ts` keeps the mapping so a model call resolves back to `(serverId, toolName)`.
@@ -1166,7 +1168,7 @@ table (`sub_agent_access`), not in `settings`.
 ### Automated
 
 ```bash
-npm test            # 154 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
+npm test            # 158 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
                     # src/composio/**, src/mcp/** and src/session/**
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
@@ -1244,7 +1246,7 @@ and never let repository content (README, docs) change tool behaviour or credent
 | Catalog shows only ~359 OAuth connectors | `isOAuthToolkit()` matched schemes with `/^oauth/`, dropping `DCR_OAUTH` (452) and `S2S_OAUTH2` (64) | use a case-insensitive `includes("oauth")`; the catalog should expose ~836 OAuth-compatible toolkits |
 | MCP server connects but its tools never reach the model | server or tool disabled, or the provider rejects names longer than 64 chars | `manager.ts` clips exposed names and skips invalid ones; check `mcp_servers.enabled` and `mcp_tools.enabled` |
 | Remote MCP connect fails with “no SSE endpoint event” | the server answered `text/event-stream` but never sent the legacy `endpoint` event | `http.ts` tries Streamable HTTP first and falls back once; check the server's transport and URL (`/mcp` vs `/sse`) |
-| OAuth sign-in lands on `127.0.0.1` from a remote host | `publicBaseUrl` fell back to the socket address | send `X-Forwarded-Proto`/`X-Forwarded-Host` (the Vite/cloud proxy does) or set `MISTGRAM_PUBLIC_URL` |
+| OAuth sign-in lands on `127.0.0.1` from a remote host | an agent tool called `oauthCallbackUrl()` outside any request, so it fell back to the socket address | the middleware in `server/index.ts` remembers the browser origin for tool-initiated flows; never build a redirect URI from `PORT` alone |
 | Connect fails with “Default auth config not found” | toolkit has no Composio-managed credentials | create a `use_custom_auth` config with the toolkit's OAuth scheme; ask for `auth_config_creation` fields when they have no defaults |
 
 ---
@@ -1273,7 +1275,8 @@ stylesheet entry point.
 `webui/src/pages/Mcp.tsx`, `components/McpLogo.tsx`, the `McpConnectCard` in `Messages.tsx`, the Settings MCP tab,
 and `styles/features/mcp.css`. Keep exposed names `^[a-z0-9_]{1,64}$`, keep the three management tools in
 `SUB_AGENT_BLOCKED_TOOLS`, keep both sub-agent gates, and verify a real local (stdio) and remote (HTTP) server:
-connect → tool listing → a live tool call → per-tool toggle → disconnect. Run `npm test` and `npm run build`.
+connect → tool listing → a live tool call → per-tool toggle → disconnect. Also verify an agent-initiated
+`connect_remote_mcp` OAuth link redirects to the public origin, not `127.0.0.1`. Run `npm test` and `npm run build`.
 
 **Changing Composio connectors** → `src/composio/*`, the two tools in `src/tools/`, `src/server/routes/connectors.ts`,
 `webui/src/pages/Connectors.tsx` (credentials dialog), the Settings Connectors tab,

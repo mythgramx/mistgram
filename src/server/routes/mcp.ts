@@ -13,6 +13,7 @@ import {
   updateMcpServer,
 } from "../../mcp/manager.ts";
 import { completeOAuth } from "../../mcp/oauth.ts";
+import { requestBaseUrl } from "../../mcp/public-url.ts";
 import {
   createServer,
   readSettings,
@@ -25,14 +26,9 @@ import type { McpServerKind } from "../../mcp/types.ts";
 export const mcpRouter = Router();
 
 function publicBaseUrl(req: Request): string {
-  const header = (name: string): string | null => {
-    const value = req.headers[name];
-    if (Array.isArray(value)) return value[0] ?? null;
-    return typeof value === "string" ? value.split(",")[0].trim() : null;
-  };
-  const proto = header("x-forwarded-proto") || req.protocol || "http";
-  const host = header("x-forwarded-host") || req.get("host") || `127.0.0.1:${process.env.PORT ?? 1000}`;
-  return `${proto}://${host}`;
+  const base = requestBaseUrl(req.headers, req.protocol);
+  if (base) return base;
+  return `http://127.0.0.1:${process.env.PORT ?? 1000}`;
 }
 
 function callbackUrl(req: Request): string {

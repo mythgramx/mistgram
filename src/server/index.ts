@@ -37,6 +37,7 @@ import { ensureCustomAgentStore } from "../customagents/store.ts";
 import { ensureConnectorsStore } from "../composio/store.ts";
 import { ensureSettings as ensureMcpSettings } from "../mcp/store.ts";
 import { refreshAllConnections as refreshMcpConnections, shutdownMcp } from "../mcp/manager.ts";
+import { rememberPublicBaseUrl, requestBaseUrl } from "../mcp/public-url.ts";
 import { refreshConnectedToolkits } from "../composio/tools.ts";
 import { subAgentManager } from "../subagents/manager.ts";
 import { contextRunManager } from "../context/compact/manager.ts";
@@ -108,6 +109,12 @@ async function main() {
   app.disable("x-powered-by");
   app.use(express.json({ limit: "128mb" }));
   app.use(express.urlencoded({ extended: true, limit: "128mb" }));
+  // OAuth callbacks built by agent tools have no request to derive the host from, so remember the
+  // origin the browser actually uses.
+  app.use((req, _res, next) => {
+    rememberPublicBaseUrl(requestBaseUrl(req.headers, req.protocol));
+    next();
+  });
   app.use((req, res, next) => {
     res.setHeader("Access-Control-Allow-Origin", req.headers.origin ?? "*");
     res.setHeader("Access-Control-Allow-Credentials", "true");
