@@ -940,8 +940,9 @@ The Team plan wins once you pass three seats.
   `generative_ui` setting is on (default on) and the file exists, and `Agent.run()` appends it to the base
   system prompt next to the memory section. A missing file logs a warning and leaves the request unchanged.
   The prompt is cached per process.
-* **Off switch** — Settings → Preferences → Generative UI (`GET/PUT /api/settings` → `generative_ui`). It is
-  stored in the `settings` table and returned as `{generativeUi: {enabled}}` as well as `settings.generative_ui`.
+* **Off switch** — there is no UI card for it. `generative_ui` is read from the `settings` table and toggled only
+  through `PUT /api/settings`; `GET /api/settings` returns it as `{generativeUi: {enabled}}` as well as
+  `settings.generative_ui`. The toggle was removed from Settings because it was an advanced, rarely used switch.
 * **Library** (`webui/src/lib/generative-ui/library.ts`) — `@openuidev/intelligent-ui-library` (layout, text,
   inputs, charts, tables, media, drawing, `@Payment`/`@Stats`/`@Format`/… 59 functions) extended with two
   Mistgram additions: `MapView` (OpenStreetMap embed, no key) and the `CopyToClipboard` action. It is the single
@@ -1743,7 +1744,7 @@ keep every provider the UI offers, keep the tools out of `SUB_AGENT_BLOCKED_TOOL
 
 **Changing generative UI** → `webui/src/lib/generative-ui/*` (library, map, theme, rules), `npm run gen:ui-prompt`
 (the prompt is generated, never edited), `src/generativeui/index.ts`, the `generative_ui` setting in
-`src/server/routes/settings.ts` + Settings → Preferences, `GenerativeUi.tsx` / `GenerativeUiProgram.tsx`,
+`src/server/routes/settings.ts` (setting only, no UI card), `GenerativeUi.tsx` / `GenerativeUiProgram.tsx`,
 `Messages.tsx`, `segments.ts` + `state.ts` and their tests, `library.test.ts` (add any new component to the
 smoke program), and `styles/features/generative-ui.css`. Keep the renderer behind the `lazy()` boundary, keep
 the fence splitter streaming-safe, keep `onSendMessage` out of the composer draft, keep `Query()`/`Mutation()`
