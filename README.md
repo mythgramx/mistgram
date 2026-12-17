@@ -262,6 +262,10 @@ presenters, and the connector and MCP connect helpers — are hidden from ACP se
 - Messages between agents appear in the transcript as a **From <name>** bubble. Agents also exchange
   messages while working: a message for a busy agent is delivered after its current tool results
   instead of interrupting it.
+- Every agent gets a team system prompt appended to the persona you wrote: who it is, the exact IDs of
+  the agents it may message, how to delegate, how to report, and — importantly — that **ending its turn
+  is how it waits**. The system wakes an agent when a report or a new task arrives, so agents stop after
+  delegating instead of polling, sleeping or asking "are you done?" and burning tokens.
 - You can talk to any member directly — useful for follow-ups that do not need the leader.
 
 ### CEO agents

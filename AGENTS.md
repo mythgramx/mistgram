@@ -63,7 +63,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + teams (incl. CEO) + session suite  (316 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + teams (incl. CEO + prompts) + session suite  (321 tests)
 npm run acp                     # ACP agent over stdio (same as `npx --yes mistgram`)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
@@ -224,7 +224,8 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── store.ts           ← SQLite teams/team_agents/team_chats/team_agent_chats/team_agent_events + ceo_*
 │   │   ├── chat.ts            ← TeamAgentChat: per-agent conversation, buffer, flush, notifications
 │   │   ├── manager.ts         ← teamChatManager: team + CEO chats, runs, delegation, report sweep, SSE
-│   │   ├── prompt.ts          ← teamSection() appended to a team agent's or CEO's system prompt
+│   │   ├── prompt.ts          ← teamSection(): roster + event model + delegation protocol + role block
+│   │   ├── prompt.test.ts     ← per-role prompt content (team awareness, roster ids, anti-polling rules)
 │   │   └── ceo.test.ts        ← CEO store, roster scoping, delegation hierarchy, reminder tests
 │   ├── todos/index.ts         ← per-session todo list store (.mistgram/todos/<sessionId>.json)
 │   ├── artifacts/index.ts     ← artifacts.json registry, save/list/show/update/delete, media rejection
@@ -1062,9 +1063,19 @@ and each leader keeps running its own members exactly as in a team chat. The hie
   (`shouldRemindReport` / `reportReminder`) and never loops. The nudge is skipped while a subordinate is
   still running, and `scheduleReportSweep()` re-checks the whole chat 1.2 s after any run ends so a
   delegator that owed a report is never stranded when its last subordinate finishes afterwards.
-* **Prompt.** `teamSection()` (`src/teams/prompt.ts`) is appended to the agent's own system prompt with its
-  name, role, team name, the three tools and role-specific rules (leader: split and combine; member: do the
-  work and report). The persona stays user-authored.
+* **Prompt.** `teamSection()` (`src/teams/prompt.ts`, async) is appended **after** the agent's own system
+  prompt, so the persona stays user-authored and the team contract is always present. It contains, in order:
+  the role heading, the roster with the **exact agent IDs** this agent may message (so the model delegates
+  without calling `list_agent_team_members`), the event-driven turn model, the delegation/report protocol
+  and a role block. The roster comes from `runtime.roster()`, so it is already scoped: a CEO sees its team
+  leaders, a leader sees its own team plus the CEO, a member sees its own team. Descriptions are clipped at
+  120 chars and the block costs ~1.1k tokens.
+* **The event model is the anti-polling rule.** The prompt states that a turn ends when the agent stops
+  calling tools, that this is how it waits, and that the system wakes it automatically with a teammate's
+  report or a new task. It then lists what is forbidden — looping `get_team_members_status`, `shall_tool`
+  with `sleep`/`watch`/`tail -f`, re-reading files, "are you done?" messages, re-delegating the same task —
+  and allows exactly one status check *before* delegating. The `get_team_members_status` description and
+  the `delegate_task_or_send_message` result say the same thing, because the model reads both.
 * **Failure path.** A run that fails before the model call (no model, missing key) drains the queue into
   `pushUserMessage` so the asked task stays visible next to the error instead of vanishing.
 * **Routes** (`/api/teams`, §7). `PATCH /api/teams/chats/:chatId` updates the model/workspace of every
@@ -1760,6 +1771,7 @@ and never let repository content (README, docs) change tool behaviour or credent
 | `GET /api/teams/chats/:id/agents/:agent` 404s from the UI | the route only matched the team agent id | `findTeamAgentChat` matches the row id or the team agent id |
 | A leader reports "Atlas isn't listed as a delegateable team member" | its roster was scoped to its own team, so the CEO that delegated to it was unreachable | a leader's roster is its own team **plus the CEO**; `deliveryDirection("leader","ceo")` is `up` |
 | A leader never answers the CEO and no reminder fires | its reminder was skipped while a member was still running, and nothing re-checked afterwards | `scheduleReportSweep()` re-runs `remindReport` for every agent of the chat 1.2 s after any run ends |
+| A team agent polls its teammates and burns tokens instead of stopping | the prompt never said that ending a turn is how it waits, and `get_team_members_status` was described as "monitor delegated tasks" | `teamSection()` states the event model, forbids every polling pattern and allows one check before delegating; the tool description and the delegate result repeat it |
 | A team leader row shows `pending` forever after the report | `summary()` used `live?.pendingReportTo ?? row.pendingReportTo`, so a cleared live value fell back to the stale row | keep the `??` only for genuinely missing live state; the sweep clears the row |
 | The memory run's stream is empty after a refresh | the snapshot returned only the RAM tail | merge persisted `memory_events` with `withPendingTail()`, exactly like a chat snapshot |
 
@@ -1865,6 +1877,11 @@ colors, `cd` persistence, reattach scrollback, restart and interactive programs 
 `webui/src/pages/SubAgents.tsx`, the Sub-agents tab in `ChatSidePanel.tsx`, `Messages.tsx` (`subagent_run`
 Open row), and `lib/subAgentBus.ts`. Keep forbidden tools blocked, keep only the final text as the tool
 result, and keep background output at `.mistgram/sub-agent/output/<name>/<run-id>.md`.
+
+**Changing the team prompts** → `src/teams/prompt.ts` (roster block, event model, protocol, role blocks) and
+its test `src/teams/prompt.test.ts`, plus the wording of the three team tools and `reportReminder()` in
+`types.ts`. Keep the roster scoped by the runtime, keep the event model and the "stop instead of polling"
+rules in every role, and keep `teamSection()` appended after the user's own persona. Run `npm test`.
 
 **Changing CEO agents** → `src/teams/*` (`CeoRecord` + `delegationDirection` in `types.ts`, the `ceo_*` store
 functions, `createCeoChat` + `roster(chatId, forAgentId)` + `sweepReports` in `manager.ts`), the `ceo_agents`,

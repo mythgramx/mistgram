@@ -57,6 +57,12 @@ export const delegateTaskOrSendMessageTool = defineTool({
         ? `- ${result.name} (${result.agentId}): message delivered, the agent started working on it.`
         : `- ${result.name} (${result.agentId}): message delivered, it will be appended to that agent's running task with its next tool results.`,
     );
-    return ok([`Delivered ${results.length} message${results.length === 1 ? "" : "s"}:`, ...lines].join("\n"));
+    return ok(
+      [
+        `Delivered ${results.length} message${results.length === 1 ? "" : "s"}:`,
+        ...lines,
+        "Each recipient replies in this conversation when it is done, which wakes you automatically. End your turn now — do not poll their status, sleep, or resend the task.",
+      ].join("\n"),
+    );
   },
 });

@@ -195,7 +195,7 @@ export class Agent {
     // Generative UI is a capability, not a persona: appended last so a custom agent's prompt
     // still leads, and dropped entirely when the setting is off.
     const uiSection = await generativeUiSection().catch(() => null);
-    const team = this.opts.team ? teamSection(this.opts.team) : null;
+    const team = this.opts.team ? await teamSection(this.opts.team).catch(() => null) : null;
     const system = [base, team, uiSection].filter(Boolean).join("\n\n");
     if (!session.contextWindow && this.opts.model.contextWindow) {
       session.contextWindow = this.opts.model.contextWindow;

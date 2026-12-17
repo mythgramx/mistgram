@@ -87,6 +87,8 @@ export interface TeamAgentSummary {
   teamId: string | null;
   teamName: string | null;
   teamLogo: string | null;
+  /** How many agents that team has (leader included), so a CEO can see the size it delegates to. */
+  teamSize: number;
   status: TeamAgentStatus;
   running: boolean;
   pendingTask: boolean;
@@ -342,7 +344,7 @@ export function reportReminder(
   return [
     `[System] You finished the task delegated by ${delegatorLabel} (${delegatorName}) without reporting back.`,
     clipped ? `Task: ${clipped}` : "",
-    `Use delegate_task_or_send_message to send your result, findings and any blockers to ${delegatorLabel} (${delegatorName}) now.`,
+    `Use delegate_task_or_send_message to send your result, findings and any blockers to ${delegatorLabel} (${delegatorName}) now, then end your turn. Do not poll or wait — that agent will message you again if it needs more.`,
   ]
     .filter(Boolean)
     .join("\n");

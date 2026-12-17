@@ -14,7 +14,7 @@ export const schema = z.object({
 export const getTeamMembersStatusTool = defineTool({
   name: "get_team_members_status",
   description:
-    "Get the current status of one or more agent team members. Use this tool when you need to check whether specific agents are currently working, idle, waiting, completed, failed, or otherwise unavailable. Provide the exact agent IDs of the agents whose status you want to check. You can check multiple agents in a single call. Use the returned status to monitor delegated tasks, determine whether an agent is available for new work, identify completed work, or detect agents that require attention.",
+    "Check once whether one or more team agents are currently working, idle, failed or unavailable. Use it before delegating when you are unsure who is free, or to detect an agent that failed. Provide the exact agent IDs; several can be checked in one call. This is a one-off snapshot, not a wait mechanism: never call it in a loop or repeatedly to see whether delegated work has finished — the teammate's report arrives on its own and wakes you.",
   schema,
   readOnly: true,
   async execute(args, ctx) {
