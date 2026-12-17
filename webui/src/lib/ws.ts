@@ -8,6 +8,7 @@ export interface GlobalWsEvent {
     | "assets"
     | "subagent_run"
     | "context_run"
+    | "memory_run"
     | "mcp";
   sessionId?: string;
   status?: string;

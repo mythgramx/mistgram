@@ -47,6 +47,7 @@ import { rememberPublicBaseUrl, requestBaseUrl } from "../mcp/public-url.ts";
 import { refreshConnectedToolkits } from "../composio/tools.ts";
 import { subAgentManager } from "../subagents/manager.ts";
 import { contextRunManager } from "../context/compact/manager.ts";
+import { memoryAgentManager } from "../memory/agent/manager.ts";
 import { createLogger } from "../util/logger.ts";
 import { terminals } from "../terminal/index.ts";
 
@@ -103,6 +104,7 @@ async function main() {
   await manager.init();
   await subAgentManager.init();
   await contextRunManager.init();
+  await memoryAgentManager.init();
   await refreshConnectedToolkits().catch((err) => log.warn(`connector tools not loaded: ${(err as Error).message}`));
   void refreshMcpConnections().catch((err) => log.warn(`MCP servers not connected: ${(err as Error).message}`));
 
@@ -256,6 +258,7 @@ async function main() {
       await manager.shutdown();
       await subAgentManager.shutdown();
       await contextRunManager.shutdown();
+      await memoryAgentManager.shutdown();
       await db.close();
     } catch (err) {
       log.error(`shutdown error: ${(err as Error).message}`);

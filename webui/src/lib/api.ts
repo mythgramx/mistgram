@@ -25,6 +25,7 @@ import type {
   MemoryDetail,
   MemoryFile,
   MemoryResponse,
+  MemoryAgentStatus,
   DesignsResponse,
   DirListing,
   ExportPayload,
@@ -387,6 +388,17 @@ export const api = {
     }),
   deleteMemory: (id: string) =>
     request<MemoryResponse & { deleted: boolean }>(`/memory/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  memoryAgentStatus: (sessionId: string) =>
+    request<MemoryAgentStatus>(`/memory/agent/status?session=${encodeURIComponent(sessionId)}`),
+  memoryAgentRunSnapshot: (runId: string) => request<Snapshot>(`/memory/agent/runs/${encodeURIComponent(runId)}`),
+  runMemoryAgent: (sessionId: string) =>
+    request<{ run: SessionMeta | null; status: MemoryAgentStatus }>("/memory/agent/run", {
+      method: "POST",
+      body: JSON.stringify({ session: sessionId }),
+    }),
+  abortMemoryAgentRun: (runId: string) =>
+    request<{ ok: boolean }>(`/memory/agent/runs/${encodeURIComponent(runId)}/abort`, { method: "POST" }),
 
   knowledge: () => request<KnowledgeResponse>("/knowledge"),
   createKnowledge: (body: { name: string; useWhen: string; items: KnowledgeItem[] }) =>

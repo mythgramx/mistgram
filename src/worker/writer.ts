@@ -35,6 +35,17 @@ type Inbound =
       messagesAfter?: number;
       error?: string | null;
     }
+  | {
+      id: number;
+      type: "flushMemory";
+      runId: string;
+      rows: EventRow[];
+      lastSeq: number;
+      status?: string;
+      tokens?: TokenUsage;
+      report?: string | null;
+      error?: string | null;
+    }
   | { id: number; type: "exec"; sql: string; params?: unknown[] }
   | { id: number; type: "execMany"; statements: { sql: string; params?: unknown[] }[] }
   | { id: number; type: "close" };
@@ -180,6 +191,49 @@ async function handle(msg: Inbound) {
           msg.inputTokens ?? null,
           msg.summaryTokens ?? null,
           msg.messagesAfter ?? null,
+          msg.error ?? null,
+          msg.tokens?.prompt ?? 0,
+          msg.tokens?.completion ?? 0,
+          msg.tokens?.total ?? 0,
+          msg.runId,
+        ],
+      );
+      await db.exec("COMMIT");
+    } catch (err) {
+      try {
+        await db.exec("ROLLBACK");
+      } catch {}
+      throw err;
+    }
+    return;
+  }
+  if (msg.type === "flushMemory") {
+    await db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const row of msg.rows) {
+        await db.run(
+          "INSERT OR REPLACE INTO memory_events(run_id, seq, type, data, ts) VALUES (?,?,?,?,?)",
+          [msg.runId, row.seq, row.type, row.data, row.ts],
+        );
+      }
+      await db.run(
+        `UPDATE memory_runs SET
+           last_seq = MAX(last_seq, ?),
+           persisted_seq = MAX(persisted_seq, ?),
+           updated_at = ?,
+           status = COALESCE(?, status),
+           report = COALESCE(?, report),
+           error = ?,
+           prompt_tokens = ?,
+           completion_tokens = ?,
+           total_tokens = ?
+         WHERE id = ?`,
+        [
+          msg.lastSeq,
+          msg.lastSeq,
+          Date.now(),
+          msg.status ?? null,
+          msg.report ?? null,
           msg.error ?? null,
           msg.tokens?.prompt ?? 0,
           msg.tokens?.completion ?? 0,

@@ -331,6 +331,8 @@ export interface Settings {
   context_subagents?: boolean;
   memory_enabled?: boolean;
   memory_subagents?: boolean;
+  memory_agent_enabled?: boolean;
+  memory_agent_interval_minutes?: number;
   generative_ui?: boolean;
   search_provider?: SearchProvider;
   scrape_provider?: ScrapeProvider;
@@ -340,6 +342,7 @@ export interface SettingsResponse {
   settings: Settings;
   context?: ContextSettings;
   generativeUi?: { enabled: boolean };
+  memoryAgent?: MemoryAgentSettingsView;
   search?: SearchConfigView;
   datadir: string;
   defaultWorkspace: string;
@@ -776,6 +779,52 @@ export interface MemoryResponse {
 export interface MemoryDetail {
   memory: MemoryFile;
   content: string;
+}
+
+export interface MemoryAgentSettingsView {
+  enabled: boolean;
+  intervalMinutes: number;
+}
+
+export type MemoryAgentTrigger = "timer" | "manual";
+
+export interface MemoryAgentRunSummary {
+  id: string;
+  sessionId: string | null;
+  trigger: MemoryAgentTrigger;
+  status: string;
+  providerId: string | null;
+  modelId: string | null;
+  contextWindow: number | null;
+  intervalMinutes: number | null;
+  inputMessages: number;
+  report: string | null;
+  error: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MemoryAgentFileSummary {
+  filename: string;
+  description: string;
+  size: number;
+  updatedAt: number;
+}
+
+export interface MemoryAgentStatus {
+  enabled: boolean;
+  intervalMinutes: number;
+  armed: boolean;
+  nextRunAt: number | null;
+  lastRunAt: number | null;
+  lastUserInputAt: number | null;
+  running: boolean;
+  runId: string | null;
+  providerId: string | null;
+  modelId: string | null;
+  memoryDir: string;
+  files: MemoryAgentFileSummary[];
+  runs: MemoryAgentRunSummary[];
 }
 
 export type KnowledgeItemKind = "upload" | "docs" | "curl" | "text";

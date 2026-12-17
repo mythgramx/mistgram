@@ -95,6 +95,7 @@
 
 /* Memory and knowledge stores */
 @import "./features/memory.css";
+@import "./features/memory-agent.css";
 @import "./features/knowledge.css";
 
 /* Generated UI (OpenUI Lang) in assistant messages */

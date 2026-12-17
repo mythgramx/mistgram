@@ -168,6 +168,49 @@ CREATE TABLE IF NOT EXISTS context_events (
   PRIMARY KEY (run_id, seq)
 ) WITHOUT ROWID;
 
+CREATE TABLE IF NOT EXISTS memory_runs (
+  id TEXT PRIMARY KEY,
+  session_id TEXT,
+  trigger TEXT NOT NULL DEFAULT 'timer',
+  status TEXT NOT NULL DEFAULT 'running',
+  workspace TEXT NOT NULL,
+  provider_id TEXT,
+  model_id TEXT,
+  context_window INTEGER,
+  interval_minutes INTEGER,
+  input_messages INTEGER NOT NULL DEFAULT 0,
+  report TEXT,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  last_seq INTEGER NOT NULL DEFAULT 0,
+  persisted_seq INTEGER NOT NULL DEFAULT 0,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  total_tokens INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_memory_runs_session ON memory_runs(session_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_memory_runs_updated ON memory_runs(updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS memory_events (
+  run_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  data TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  PRIMARY KEY (run_id, seq)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS memory_schedules (
+  session_id TEXT PRIMARY KEY,
+  last_user_input_at INTEGER,
+  last_run_at INTEGER,
+  next_run_at INTEGER,
+  armed INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS mcp_servers (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,

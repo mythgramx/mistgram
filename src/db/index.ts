@@ -157,6 +157,17 @@ export const db = {
     await call({ type: "flushContext", runId, rows, lastSeq, ...extra });
   },
 
+  /** Persist a batch of coalesced memory-agent run events in one transaction. */
+  async flushMemory(
+    runId: string,
+    rows: EventRow[],
+    lastSeq: number,
+    extra?: { status?: string; tokens?: TokenUsage; report?: string | null; error?: string | null },
+  ) {
+    if (!rows.length && !extra) return;
+    await call({ type: "flushMemory", runId, rows, lastSeq, ...extra });
+  },
+
   async exec(sql: string, params?: unknown[]) {
     await call({ type: "exec", sql, params });
   },

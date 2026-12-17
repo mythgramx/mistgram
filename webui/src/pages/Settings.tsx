@@ -719,6 +719,8 @@ export function SettingsPage({ onChanged }: Props) {
   const [generativeUiError, setGenerativeUiError] = useState<string | null>(null);
   const [memoryEnabled, setMemoryEnabled] = useState(true);
   const [memorySubagents, setMemorySubagents] = useState(false);
+  const [memoryAgentEnabled, setMemoryAgentEnabled] = useState(true);
+  const [memoryAgentInterval, setMemoryAgentInterval] = useState("15");
   const [memoryBusy, setMemoryBusy] = useState(false);
   const [memoryError, setMemoryError] = useState<string | null>(null);
   const [memoryNotice, setMemoryNotice] = useState<string | null>(null);
@@ -804,6 +806,12 @@ export function SettingsPage({ onChanged }: Props) {
     setGenerativeUi(settingsRes.generativeUi?.enabled ?? settingsRes.settings.generative_ui ?? true);
     setMemoryEnabled(settingsRes.settings.memory_enabled ?? true);
     setMemorySubagents(settingsRes.settings.memory_subagents ?? false);
+    setMemoryAgentEnabled(
+      settingsRes.memoryAgent?.enabled ?? settingsRes.settings.memory_agent_enabled ?? true,
+    );
+    setMemoryAgentInterval(
+      String(settingsRes.memoryAgent?.intervalMinutes ?? settingsRes.settings.memory_agent_interval_minutes ?? 15),
+    );
     if (settingsRes.search) {
       setSearchData(settingsRes.search);
       setSearchProvider(settingsRes.search.provider);
@@ -1107,27 +1115,54 @@ export function SettingsPage({ onChanged }: Props) {
     }
   };
 
-  const saveMemory = async (patch: { memory_enabled?: boolean; memory_subagents?: boolean }) => {
+  const saveMemory = async (patch: {
+    memory_enabled?: boolean;
+    memory_subagents?: boolean;
+    memory_agent_enabled?: boolean;
+    memory_agent_interval_minutes?: number;
+  }) => {
     setMemoryBusy(true);
     setMemoryError(null);
     setMemoryNotice(null);
-    const previous = { enabled: memoryEnabled, subagents: memorySubagents };
+    const previous = {
+      enabled: memoryEnabled,
+      subagents: memorySubagents,
+      agentEnabled: memoryAgentEnabled,
+      agentInterval: memoryAgentInterval,
+    };
     if (patch.memory_enabled !== undefined) setMemoryEnabled(patch.memory_enabled);
     if (patch.memory_subagents !== undefined) setMemorySubagents(patch.memory_subagents);
+    if (patch.memory_agent_enabled !== undefined) setMemoryAgentEnabled(patch.memory_agent_enabled);
+    if (patch.memory_agent_interval_minutes !== undefined) {
+      setMemoryAgentInterval(String(patch.memory_agent_interval_minutes));
+    }
     try {
       const res = await api.saveSettings(patch);
       setSettings(res.settings);
       setMemoryEnabled(res.settings.memory_enabled ?? true);
       setMemorySubagents(res.settings.memory_subagents ?? false);
+      setMemoryAgentEnabled(res.settings.memory_agent_enabled ?? true);
+      setMemoryAgentInterval(String(res.settings.memory_agent_interval_minutes ?? 15));
       setMemoryNotice("Memory settings saved.");
       onChanged();
     } catch (err) {
       setMemoryEnabled(previous.enabled);
       setMemorySubagents(previous.subagents);
+      setMemoryAgentEnabled(previous.agentEnabled);
+      setMemoryAgentInterval(previous.agentInterval);
       setMemoryError((err as Error).message);
     } finally {
       setMemoryBusy(false);
     }
+  };
+
+  const saveMemoryAgentInterval = async () => {
+    const parsed = Number(memoryAgentInterval);
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 1440) {
+      setMemoryError("The memory agent interval must be between 1 and 1440 minutes.");
+      return;
+    }
+    await saveMemory({ memory_agent_interval_minutes: Math.round(parsed) });
   };
 
   useEffect(() => {
@@ -1850,6 +1885,70 @@ export function SettingsPage({ onChanged }: Props) {
                       </span>
                     </span>
                   </label>
+                </div>
+              </section>
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Memory agent</h3>
+                    <p>
+                      A background agent that watches the chat, reads the main agent's full context (its system prompt
+                      is excluded) and rewrites the memory files so the next session starts smarter. It runs with the
+                      same provider, model and reasoning settings as the main agent, and it never stops or steers a
+                      running turn.
+                    </p>
+                  </div>
+                  <span className={`badge ${memoryAgentEnabled ? "ok" : "warn"}`}>
+                    {memoryAgentEnabled ? "on" : "off"}
+                  </span>
+                </div>
+                <div className="settings-card-body">
+                  <label className="context-toggle">
+                    <input
+                      type="checkbox"
+                      checked={memoryAgentEnabled}
+                      onChange={(event) => void saveMemory({ memory_agent_enabled: event.target.checked })}
+                      disabled={memoryBusy}
+                    />
+                    <span>
+                      <strong>Run the memory agent automatically</strong>
+                      <span>
+                        Starts a pass after the interval below with no new message in the chat. A pass runs in the
+                        background, saves its events to SQLite like a sub-agent, and is visible live from the brain
+                        button in the chat header.
+                      </span>
+                    </span>
+                  </label>
+                  <div className="field memory-agent-interval">
+                    <label htmlFor="memory-agent-interval">Interval (minutes)</label>
+                    <div className="memory-agent-interval-row">
+                      <input
+                        id="memory-agent-interval"
+                        type="number"
+                        min={1}
+                        max={1440}
+                        step={1}
+                        value={memoryAgentInterval}
+                        onChange={(event) => setMemoryAgentInterval(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") void saveMemoryAgentInterval();
+                        }}
+                        disabled={memoryBusy || !memoryAgentEnabled}
+                      />
+                      <button
+                        className="btn"
+                        onClick={() => void saveMemoryAgentInterval()}
+                        disabled={memoryBusy || !memoryAgentEnabled}
+                      >
+                        Save interval
+                      </button>
+                    </div>
+                    <div className="hint">
+                      Measured from the last user message. Sending a new message resets the timer; after a pass finishes
+                      nothing is scheduled until you send another message.
+                    </div>
+                  </div>
                 </div>
               </section>
 

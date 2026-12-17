@@ -300,12 +300,14 @@ class SessionManager {
     if (!session) throw new Error(`Session not found: ${id}`);
     if (session.running) {
       session.queueMessage(text, attachments, false, true);
+      this.armMemoryTimer(id);
       return { queued: true, queue: session.queueSnapshot() };
     }
     session.running = true;
     try {
       const opts = await this.resolveOptions(session);
       session.queueMessage(text, attachments, false, false);
+      this.armMemoryTimer(id);
       const agent = new Agent(session, opts);
       agent
         .run()
@@ -325,7 +327,18 @@ class SessionManager {
     }
   }
 
-  private async resolveOptions(session: AgentSession) {
+  /**
+   * A user message (new or queued) starts the chat's memory-agent idle timer. The import is
+   * dynamic so the memory agent stays out of the session hot path until a message arrives.
+   */
+  private armMemoryTimer(id: string) {
+    void import("../memory/agent/manager.ts")
+      .then(({ memoryAgentManager }) => memoryAgentManager.noteUserInput(id))
+      .catch(() => {});
+  }
+
+  /** Provider/model/effort resolution shared by the main agent, retry and the memory agent. */
+  async resolveOptions(session: AgentSession) {
     const providerId = session.providerId ?? (await repo.getSetting("default_provider"));
     const modelId = session.modelId ?? (await repo.getSetting("default_model"));
     if (!providerId || !modelId) {
@@ -731,6 +744,9 @@ class SessionManager {
     await repo.deleteSession(id);
     await deleteSessionAttachedFiles(id);
     await deleteSessionTodos(id);
+    void import("../memory/agent/manager.ts")
+      .then(({ memoryAgentManager }) => memoryAgentManager.forget(id))
+      .catch(() => {});
     publish({ type: "session_deleted", sessionId: id });
     await this.broadcastList();
     return true;

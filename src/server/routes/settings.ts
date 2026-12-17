@@ -10,6 +10,8 @@ import {
   type ContextMethod,
 } from "../../context/index.ts";
 import { loadGenerativeUiSettings } from "../../generativeui/index.ts";
+import { loadMemoryAgentSettings, normalizeMemoryAgentInterval } from "../../memory/agent/settings.ts";
+import { memoryAgentManager } from "../../memory/agent/manager.ts";
 import {
   DEFAULT_SCRAPE_PROVIDER,
   DEFAULT_SEARCH_PROVIDER,
@@ -37,6 +39,8 @@ const DEFAULTS: Record<string, unknown> = {
   context_subagents: DEFAULT_CONTEXT_SETTINGS.subagents,
   memory_enabled: true,
   memory_subagents: false,
+  memory_agent_enabled: true,
+  memory_agent_interval_minutes: 15,
   generative_ui: true,
   acp_agent: "default",
   search_provider: DEFAULT_SEARCH_PROVIDER,
@@ -116,6 +120,7 @@ settingsRouter.get("/", async (_req, res, next) => {
       settings,
       context: await loadContextSettings(),
       generativeUi: await loadGenerativeUiSettings(),
+      memoryAgent: await loadMemoryAgentSettings(),
       search: await searchConfigView(),
       datadir: datadir.path,
       defaultWorkspace: datadir.defaultWorkspace,
@@ -153,11 +158,21 @@ settingsRouter.put("/", async (req, res, next) => {
         return res.status(400).json({ error: (err as Error).message });
       }
     }
-    for (const key of ["memory_enabled", "memory_subagents", "generative_ui"]) {
+    for (const key of ["memory_enabled", "memory_subagents", "memory_agent_enabled", "generative_ui"]) {
       if (!(key in body)) continue;
       if (typeof body[key] !== "boolean") {
         return res.status(400).json({ error: `${key} must be true or false.` });
       }
+    }
+    if ("memory_agent_interval_minutes" in body) {
+      const raw = body.memory_agent_interval_minutes;
+      const parsed = typeof raw === "number" ? raw : Number(raw);
+      if (!Number.isFinite(parsed) || parsed < 1 || parsed > 1440) {
+        return res
+          .status(400)
+          .json({ error: "The memory agent interval must be a whole number of minutes between 1 and 1440." });
+      }
+      body.memory_agent_interval_minutes = normalizeMemoryAgentInterval(parsed);
     }
     if ("search_provider" in body && !isSearchProvider(body.search_provider)) {
       return res.status(400).json({ error: `Search provider must be one of: ${SEARCH_PROVIDERS.join(", ")}.` });
@@ -203,10 +218,15 @@ settingsRouter.put("/", async (req, res, next) => {
       // Editors reuse these settings through the shared ACP config file.
       await syncAcpConfig().catch(() => undefined);
     }
+    if ("memory_agent_enabled" in body || "memory_agent_interval_minutes" in body) {
+      // Re-arm or drop the per-chat timers with the new policy.
+      await memoryAgentManager.refreshSettings().catch(() => undefined);
+    }
     res.json({
       settings: publicSettings(coerce(await repo.allSettings())),
       context: await loadContextSettings(),
       generativeUi: await loadGenerativeUiSettings(),
+      memoryAgent: await loadMemoryAgentSettings(),
       search: await searchConfigView(),
     });
   } catch (err) {

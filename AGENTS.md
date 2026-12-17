@@ -63,7 +63,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + session suite  (254 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + session suite  (281 tests)
 npm run acp                     # ACP agent over stdio (same as `npx --yes mistgram`)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
@@ -217,6 +217,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── compact/run.ts     ← ContextRun (same RAM buffer + 2 s flush contract as sessions)
 │   │   └── context.test.ts    ← split/sliding/compaction/replay unit tests
 │   ├── memory/index.ts        ← memory.json registry, built-in MEMORY/USER/SOUL/TEMP-MEMORY, first-request context
+│   ├── memory/agent/          ← background memory agent: settings, prompt, ReAct runner, run buffer, per-chat idle timer
 │   ├── knowledge/index.ts     ← knowledge.json registry, entry folders + KNOWLEDGE.md guides, upload/docs/curl/text
 │   ├── todos/index.ts         ← per-session todo list store (.mistgram/todos/<sessionId>.json)
 │   ├── artifacts/index.ts     ← artifacts.json registry, save/list/show/update/delete, media rejection
@@ -980,6 +981,41 @@ The Team plan wins once you pass three seats.
 * **Unchanged paths** — the fence is stored as normal assistant text in the event log, so replay, export,
   search, fork and retry all work with no new event type. Nothing about the session/persistence contract changes.
 
+### 6.16 Memory agent (`src/memory/agent/`)
+
+A second background agent that watches a chat and turns what the main agent did into memory files, so the
+next session starts with the durable facts instead of rediscovering them. It is not a sub-agent: it has its
+own run log, its own timer and its own dashboard, and it never touches the main run.
+
+* **Trigger.** `manager.start()` calls `memoryAgentManager.noteUserInput(sessionId)` for every accepted user
+  message (new turn or queued). That arms a per-chat timer for `memory_agent_interval_minutes` (default 15,
+  1–1440). A new user message resets the timer; when it fires, the timer is disarmed and **not** re-armed, so
+  a pass only happens after a user message, never in a loop. A failed `start()` (no model configured) never
+  arms it.
+* **Pass.** `runForSession()` loads the chat, copies `session.conversation` (the full main-agent context,
+  **system prompt excluded**, nothing truncated) and starts `runMemoryAgent()`. The main agent is untouched:
+  the run has its own `AbortController`, so a pass may start while the main agent is streaming. Only a
+  trailing assistant tool round with unanswered calls is dropped (it would make the request invalid).
+* **Settings.** `memory_agent_enabled` (default true) and `memory_agent_interval_minutes` (default 15), read
+  through `loadMemoryAgentSettings()`; `refreshSettings()` re-arms or drops every timer when they change.
+  The pass reuses the main agent's provider, model, reasoning effort and temperature via
+  `sessionManager.resolveOptions()` — there is no separate model picker.
+* **Tools.** `MEMORY_AGENT_TOOLS` = `file_read`, `file_write`, `file_list`, `read_directory`, `grep`, `glob`,
+  `str_replace`, `apply_patch`, `memory_search`. `guardWrite()` rejects any mutating call whose target is
+  outside `.mistgram/memory`, so the agent can never edit the user's project.
+* **Runs.** `memory_runs` + `memory_events` (`session_id`, `trigger` `timer`|`manual`, status, provider/model,
+  `input_messages`, `report`, `error`, token counters). `MemoryRun` copies the `AgentSession` buffer contract:
+  deltas coalesced over 16 ms, a 2 s flush writes the batch, the RAM tail is cleared only after the commit and
+  snapshots merge it with `withPendingTail()`. A refresh re-reads the snapshot, and a crash marks runs
+  `interrupted` on boot like a chat.
+* **Manual pass.** `POST /api/memory/agent/run` starts one immediately (`trigger: "manual"`); it does not
+  reset or consume the idle timer.
+* **UI.** The chat header's brain button (`MemoryAgentDialog.tsx`) shows the schedule (armed countdown or
+  "Waiting for input"), the interval, the last pass, the model, the memory files with sizes, the run list and
+  a live SSE stream of the selected run (reasoning, tool rows, final report, Abort, Run now). `memory_run`
+  events on `/api/ws` refresh it. The timer itself is only visible here.
+* **Settings → Memory** holds the on/off switch and the interval (Save interval). Nothing else configures it.
+
 ## 7. API reference
 
 ### Sessions
@@ -1050,6 +1086,16 @@ lives in `connector_settings` and `connectors`.
 | `GET` | `/api/context/runs/:runId` | run snapshot `{session, messages, lastSeq}` |
 | `GET` | `/api/context/runs/:runId/events?after=` | **SSE** replay + live for the summary agent |
 | `POST` | `/api/context/runs/:runId/abort` | abort only that summary run |
+
+### Memory agent
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/memory/agent/status?session=` | schedule (armed, `nextRunAt`, `lastUserInputAt`, `lastRunAt`), running run, memory files, recent runs |
+| `POST` | `/api/memory/agent/run` | `{session}` — start a manual pass now (`trigger: "manual"`) |
+| `GET` | `/api/memory/agent/runs/:runId` | run snapshot `{session, messages, lastSeq}` |
+| `GET` | `/api/memory/agent/runs/:runId/events?after=` | **SSE** replay + live for one memory run |
+| `POST` | `/api/memory/agent/runs/:runId/abort` | abort only that memory run |
 
 ### ACP
 
@@ -1460,7 +1506,8 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 `temperature`, `pinned_sessions` (array of session ids, sorted first in the sidebar),
 `context_method` (`compaction` default), `context_compact_threshold` (90), `context_sliding_threshold` (99),
 `context_sliding_remove_percent` (30), `context_subagents` (true), `memory_enabled` (true),
-`memory_subagents` (false), `generative_ui` (true), `acp_agent` (`default`, or a custom
+`memory_subagents` (false), `memory_agent_enabled` (true), `memory_agent_interval_minutes` (15),
+`generative_ui` (true), `acp_agent` (`default`, or a custom
 agent name used by ACP sessions), `search_provider` (`duckduckgo` default) and `scrape_provider`
 (`builtin` default). Search credentials live in the same table but are write-only for the browser:
 `search_tavily_key`, `search_exa_key`, `search_serpapi_key`, `scrape_firecrawl_key`,
@@ -1474,9 +1521,9 @@ MCP settings live in the `mcp_settings` table (`sub_agent_access`), not in `sett
 ### Automated
 
 ```bash
-npm test            # 254 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
-                    # src/composio/**, src/mcp/**, src/acp/**, src/search/**, src/scrape/**, src/memory/**,
-                    # src/knowledge/** and src/session/**
+npm test            # 281 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
+                    # src/composio/**, src/mcp/**, src/acp/**, src/search/**, src/scrape/**, src/memory/**
+                    # (registry + background memory agent), src/knowledge/** and src/session/**
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
 npm run build       # typecheck + UI build
@@ -1573,6 +1620,11 @@ and never let repository content (README, docs) change tool behaviour or credent
 | Memory is repeated on every turn | injection ran per message | gate on "no user message in the conversation yet" in `Agent.run()` |
 | `memory_search` is offered while memory is off | `toolSpecs()` was called without the `features` flag | pass `{memory}` from `loadMemorySettings()` on every iteration |
 | A hand-written memory/knowledge folder is ignored | the store only read the registry | `reconcileUnlocked()` must adopt files/folders on every list call |
+| The memory agent never fires | the timer is armed only by an accepted user message; a rejected send (no model configured) or an aborted queue never arms it | send a message successfully, or use **Run now** in the dashboard; check `memory_agent_enabled` |
+| The memory agent runs over and over | something re-armed the timer after a pass | `fire()` must disarm and never re-arm; only `noteUserInput()` sets `armed = true` |
+| A memory pass sends the main agent's system prompt | the conversation was built from `session.conversation` plus the prompt, or from the raw request | `session.conversation` already excludes the system prompt — never prepend it to the memory request |
+| A memory pass rewrites project files | a mutating tool ran without a path check | `guardWrite()` must reject any target outside `.mistgram/memory`; `apply_patch` paths come from `*** Add/Update/Delete/Move to:` lines |
+| The memory run's stream is empty after a refresh | the snapshot returned only the RAM tail | merge persisted `memory_events` with `withPendingTail()`, exactly like a chat snapshot |
 
 ---
 
@@ -1637,6 +1689,15 @@ methods with a real or mock provider, including a long tool loop and a sub-agent
 + `eventsToConversation`), `src/subagents/runner.ts` + `runtime.ts` (`memory_subagents`), the Memory/Knowledge
 pages, Settings → Memory, and `features/memory.css` / `knowledge.css`. Keep the transcript free of the memory
 block, keep injection on the first user message only, and run `npm test`.
+
+**Changing the memory agent** → `src/memory/agent/*` (settings, prompt, `runMemoryAgent`, `MemoryRun` buffer,
+`MemoryAgentManager` timer + flush), `src/session/manager.ts` (`armMemoryTimer` on an accepted message),
+`src/db/schema.ts` (`memory_runs`, `memory_events`, `memory_schedules`) + `src/worker/writer.ts` allow-list,
+`src/server/routes/memory.ts` (`/agent/*`), `src/server/routes/settings.ts` (`memory_agent_*`), the boot/shutdown
+hooks in `src/server/index.ts`, `MemoryAgentDialog.tsx` + the brain button in `Chat.tsx`, Settings → Memory, and
+`features/memory-agent.css`. Keep the main context system-prompt-free and untruncated, keep writes inside
+`.mistgram/memory`, keep one live run per chat, keep the timer armed only by a user message (never re-armed by a
+finished pass), keep the 2 s flush + RAM-tail contract, and run `npm test` plus `npm run build`.
 
 **Changing skills** → update `src/skills/index.ts`, the `create_skill` / `list_skills` tools, `src/server/routes/skills.ts`,
 `webui/src/pages/Skills.tsx`, and keep `skills.json` rows `{name, description, path}` with an absolute SKILL.md path.

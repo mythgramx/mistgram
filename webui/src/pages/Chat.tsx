@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Files, History, Maximize2, PanelRight, UserRound } from "lucide-react";
+import { Files, History, Maximize2, PanelRight, UserRound, Brain } from "lucide-react";
 import { api } from "../lib/api.ts";
 import { connectGlobal } from "../lib/ws.ts";
 import { SessionStream } from "../lib/stream.ts";
@@ -10,7 +10,7 @@ import { NEW_ISSUE_URL } from "../lib/links.ts";
 import { downloadChatJson, downloadHtml, downloadMarkdown, printConversation } from "../lib/exportChat.ts";
 import { sessionAssetIds, sessionEmbeddedUrls } from "../lib/sessionAssets.ts";
 import { onOpenSubAgentRequest } from "../lib/subAgentBus.ts";
-import type { Attachment, ContextRunSummary, SettingsResponse, SubAgentRunSummary } from "../lib/types.ts";
+import type { Attachment, ContextRunSummary, SettingsResponse, SubAgentRunSummary, MemoryAgentStatus } from "../lib/types.ts";
 import { ChatActionsMenu } from "../components/ChatActionsMenu.tsx";
 import { ChatDetailsDialog } from "../components/ChatDetailsDialog.tsx";
 import { ClearConversationDialog } from "../components/ClearConversationDialog.tsx";
@@ -22,6 +22,7 @@ import { QueuedPrompts } from "../components/QueuedPrompts.tsx";
 import { SearchDialog } from "../components/SearchDialog.tsx";
 import { ChatSidePanel, type PanelTab } from "../components/ChatSidePanel.tsx";
 import { ContextRunsDialog } from "../components/ContextRunsDialog.tsx";
+import { MemoryAgentDialog } from "../components/MemoryAgentDialog.tsx";
 
 interface Props {
   id: string;
@@ -58,6 +59,8 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
   const [subAgentRuns, setSubAgentRuns] = useState<SubAgentRunSummary[]>([]);
   const [contextRuns, setContextRuns] = useState<ContextRunSummary[]>([]);
   const [contextOpen, setContextOpen] = useState(false);
+  const [memoryAgent, setMemoryAgent] = useState<MemoryAgentStatus | null>(null);
+  const [memoryAgentOpen, setMemoryAgentOpen] = useState(false);
 
   const refreshSubAgentRuns = useCallback(() => {
     if (!id) return;
@@ -75,15 +78,25 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
       .catch(() => {});
   }, [id]);
 
+  const refreshMemoryAgent = useCallback(() => {
+    if (!id) return;
+    api
+      .memoryAgentStatus(id)
+      .then(setMemoryAgent)
+      .catch(() => {});
+  }, [id]);
+
   useEffect(() => {
     if (!id) return;
     refreshSubAgentRuns();
     refreshContextRuns();
+    refreshMemoryAgent();
     return connectGlobal((event) => {
       if (event.type === "subagent_run" && event.sessionId === id) refreshSubAgentRuns();
       if (event.type === "context_run" && event.sessionId === id) refreshContextRuns();
+      if (event.type === "memory_run" && event.sessionId === id) refreshMemoryAgent();
     });
-  }, [id, refreshSubAgentRuns, refreshContextRuns]);
+  }, [id, refreshSubAgentRuns, refreshContextRuns, refreshMemoryAgent]);
 
   useEffect(() => {
     if (!id) return;
@@ -510,6 +523,26 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
                 </span>
               ) : null}
             </button>
+            {!embedded && (
+              <button
+                className={`icon-btn memory-agent-btn${memoryAgentOpen ? " active" : ""}`}
+                onClick={() => {
+                  refreshMemoryAgent();
+                  setMemoryAgentOpen(true);
+                }}
+                title="Memory agent"
+                aria-label="Memory agent"
+              >
+                <Brain size={16} />
+                {memoryAgent?.running ? (
+                  <span className="memory-agent-live" aria-hidden="true" />
+                ) : (memoryAgent?.runs.length ?? 0) > 0 ? (
+                  <span className="context-runs-count" aria-hidden="true">
+                    {memoryAgent?.runs.length}
+                  </span>
+                ) : null}
+              </button>
+            )}
             <ContextDashboard
               key={id}
               used={stream?.usage.prompt ?? 0}
@@ -678,6 +711,15 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
           runs={contextRuns}
           onClose={() => setContextOpen(false)}
           onRefresh={refreshContextRuns}
+        />
+      )}
+
+      {!embedded && (
+        <MemoryAgentDialog
+          open={memoryAgentOpen}
+          sessionId={id}
+          onClose={() => setMemoryAgentOpen(false)}
+          onStatus={setMemoryAgent}
         />
       )}
 
