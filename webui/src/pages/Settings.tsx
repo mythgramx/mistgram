@@ -714,6 +714,9 @@ export function SettingsPage({ onChanged }: Props) {
   const [contextBusy, setContextBusy] = useState(false);
   const [contextError, setContextError] = useState<string | null>(null);
   const [contextNotice, setContextNotice] = useState<string | null>(null);
+  const [generativeUi, setGenerativeUi] = useState(true);
+  const [generativeUiBusy, setGenerativeUiBusy] = useState(false);
+  const [generativeUiError, setGenerativeUiError] = useState<string | null>(null);
   const [memoryEnabled, setMemoryEnabled] = useState(true);
   const [memorySubagents, setMemorySubagents] = useState(false);
   const [memoryBusy, setMemoryBusy] = useState(false);
@@ -798,6 +801,7 @@ export function SettingsPage({ onChanged }: Props) {
     setContextSliding(String(context.slidingThreshold));
     setContextRemove(String(context.slidingRemovePercent));
     setContextSubagents(context.subagents);
+    setGenerativeUi(settingsRes.generativeUi?.enabled ?? settingsRes.settings.generative_ui ?? true);
     setMemoryEnabled(settingsRes.settings.memory_enabled ?? true);
     setMemorySubagents(settingsRes.settings.memory_subagents ?? false);
     if (settingsRes.search) {
@@ -1085,6 +1089,23 @@ export function SettingsPage({ onChanged }: Props) {
     const timer = setTimeout(() => setContextNotice(null), 4000);
     return () => clearTimeout(timer);
   }, [contextNotice]);
+
+  const saveGenerativeUi = async (enabled: boolean) => {
+    setGenerativeUiBusy(true);
+    setGenerativeUiError(null);
+    setGenerativeUi(enabled);
+    try {
+      const res = await api.saveSettings({ generative_ui: enabled });
+      setSettings(res.settings);
+      setGenerativeUi(res.settings.generative_ui ?? enabled);
+      onChanged();
+    } catch (err) {
+      setGenerativeUi(!enabled);
+      setGenerativeUiError((err as Error).message);
+    } finally {
+      setGenerativeUiBusy(false);
+    }
+  };
 
   const saveMemory = async (patch: { memory_enabled?: boolean; memory_subagents?: boolean }) => {
     setMemoryBusy(true);
@@ -1770,6 +1791,37 @@ export function SettingsPage({ onChanged }: Props) {
                   <Check size={13} /> {memoryNotice}
                 </div>
               )}
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Generative UI</h3>
+                    <p>
+                      Lets the agent answer with a working interface instead of only text: charts, tables, forms,
+                      calculators, plans, maps and steppers, streamed into the chat as it writes.
+                    </p>
+                  </div>
+                  <span className={`badge ${generativeUi ? "ok" : "warn"}`}>{generativeUi ? "on" : "off"}</span>
+                </div>
+                <div className="settings-card-body">
+                  <label className="context-toggle">
+                    <input
+                      type="checkbox"
+                      checked={generativeUi}
+                      onChange={(event) => void saveGenerativeUi(event.target.checked)}
+                      disabled={generativeUiBusy}
+                    />
+                    <span>
+                      <strong>Generate interactive answers</strong>
+                      <span>
+                        Adds the OpenUI Lang component library to the agent's instructions (~9k tokens per request).
+                        Answers stay plain Markdown when a page would not help, and code blocks in chat are unaffected.
+                      </span>
+                    </span>
+                  </label>
+                  {generativeUiError && <div className="error-box">{generativeUiError}</div>}
+                </div>
+              </section>
 
               <section className="settings-card">
                 <div className="settings-card-head">

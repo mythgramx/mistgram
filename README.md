@@ -39,6 +39,9 @@ when the tab closes, and the UI attaches to a live event stream with gap-free re
 - **Integrated terminal.** A real PTY terminal in the chat side panel (xterm.js) with ANSI/truecolor,
   full-screen programs, a persistent shell per chat, resize, copy/paste and restart. Commands run
   directly on your computer.
+- **Generative UI.** The agent can answer with a working interface instead of only prose: charts, tables,
+  forms, sliders, maps, checklists and steppers, rendered live inside the message as it writes and fully
+  interactive once it finishes. Everything outside the page stays ordinary Markdown.
 - **Web research.** Web search, image search, GitHub repository search and page scraping/crawling
   with DuckDuckGo, Tavily, Exa, SerpAPI and Firecrawl. Works with no key: DuckDuckGo answers first and
   Bing takes over automatically when DuckDuckGo blocks automated traffic. Pick a provider and store its
@@ -186,6 +189,29 @@ disappears) and the switch that shares memory with sub-agents.
 and one or more files, added by uploading a file or folder, fetching a docs URL as Markdown, running a
 `curl` command, or writing text directly. The agent searches every entry with `knowledge_search` and
 reads the file it needs. Edit, rename or delete entries on the Knowledge page.
+
+### Generative UI
+
+Some answers are better used than read. When a page helps, the agent answers with a short OpenUI Lang
+program in a ` ```openui-lang ` fence; the chat renders it as a live interface instead of showing the code:
+
+```openui-lang
+root = Col([Title("Plans"), Chart("bar", plans, "name", ["seats"], null, false, 220)])
+plans = [{name: "Free", seats: 1}, {name: "Team", seats: 10}]
+```
+
+- Components come from the OpenUI Intelligent UI library: layout, text, inputs (sliders, selects, forms,
+  radios), charts, tables, carousels, tabs, code, markdown, media, drawing, and a keyless OpenStreetMap map.
+- Pages are **stateful and reactive**: moving a slider, ticking a checkbox or switching a tab recalculates
+  everything on the page without another model call.
+- A form button can send its result back to the agent (`@ToAssistant`), which continues the conversation
+  with your choice.
+- The program is stored as normal assistant text, so replay, search, export, fork and retry all work.
+- Settings → **Preferences → Generative UI** turns it off, which also removes the component reference from
+  the agent's instructions (~9.5k tokens per request).
+
+The prompt that teaches the model the syntax is generated from the renderer's own library, so the two can
+never drift: `npm run gen:ui-prompt` rewrites `src/agents/prompt/generative-ui.md`.
 
 ### ACP (Agent Client Protocol)
 

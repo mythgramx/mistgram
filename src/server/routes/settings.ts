@@ -9,6 +9,7 @@ import {
   loadContextSettings,
   type ContextMethod,
 } from "../../context/index.ts";
+import { loadGenerativeUiSettings } from "../../generativeui/index.ts";
 import {
   DEFAULT_SCRAPE_PROVIDER,
   DEFAULT_SEARCH_PROVIDER,
@@ -36,6 +37,7 @@ const DEFAULTS: Record<string, unknown> = {
   context_subagents: DEFAULT_CONTEXT_SETTINGS.subagents,
   memory_enabled: true,
   memory_subagents: false,
+  generative_ui: true,
   acp_agent: "default",
   search_provider: DEFAULT_SEARCH_PROVIDER,
   scrape_provider: DEFAULT_SCRAPE_PROVIDER,
@@ -113,6 +115,7 @@ settingsRouter.get("/", async (_req, res, next) => {
     res.json({
       settings,
       context: await loadContextSettings(),
+      generativeUi: await loadGenerativeUiSettings(),
       search: await searchConfigView(),
       datadir: datadir.path,
       defaultWorkspace: datadir.defaultWorkspace,
@@ -150,7 +153,7 @@ settingsRouter.put("/", async (req, res, next) => {
         return res.status(400).json({ error: (err as Error).message });
       }
     }
-    for (const key of ["memory_enabled", "memory_subagents"]) {
+    for (const key of ["memory_enabled", "memory_subagents", "generative_ui"]) {
       if (!(key in body)) continue;
       if (typeof body[key] !== "boolean") {
         return res.status(400).json({ error: `${key} must be true or false.` });
@@ -203,6 +206,7 @@ settingsRouter.put("/", async (req, res, next) => {
     res.json({
       settings: publicSettings(coerce(await repo.allSettings())),
       context: await loadContextSettings(),
+      generativeUi: await loadGenerativeUiSettings(),
       search: await searchConfigView(),
     });
   } catch (err) {

@@ -331,6 +331,7 @@ export interface Settings {
   context_subagents?: boolean;
   memory_enabled?: boolean;
   memory_subagents?: boolean;
+  generative_ui?: boolean;
   search_provider?: SearchProvider;
   scrape_provider?: ScrapeProvider;
 }
@@ -338,6 +339,7 @@ export interface Settings {
 export interface SettingsResponse {
   settings: Settings;
   context?: ContextSettings;
+  generativeUi?: { enabled: boolean };
   search?: SearchConfigView;
   datadir: string;
   defaultWorkspace: string;

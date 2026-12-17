@@ -25,6 +25,8 @@ import { api } from "../lib/api.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { requestOpenSubAgent } from "../lib/subAgentBus.ts";
 import { Markdown } from "./Markdown.tsx";
+import { GenerativeUi } from "./GenerativeUi.tsx";
+import { splitGenerativeSegments } from "../lib/generative-ui/segments.ts";
 import {
   Bandage,
   Bot,
@@ -1159,12 +1161,15 @@ const AssistantText = memo(function AssistantText({
   message,
   streaming,
   onMetaToggle,
+  onSendMessage,
 }: {
   message: MessageView;
   streaming: boolean;
   onMetaToggle?: () => void;
+  onSendMessage?: (text: string) => void;
 }) {
   const hasText = message.text.trim().length > 0;
+  const segments = useMemo(() => (hasText ? splitGenerativeSegments(message.text) : []), [hasText, message.text]);
   if (!hasText && !message.error) return null;
 
   return (
@@ -1175,12 +1180,24 @@ const AssistantText = memo(function AssistantText({
           title="Click to show completion time"
           onClick={(event) => {
             const target = event.target as HTMLElement;
+            if (target.closest("[data-generative-ui]")) return;
             if (target.closest("a, button, input, textarea, select, [role='button']")) return;
             if (window.getSelection()?.toString()) return;
             onMetaToggle?.();
           }}
         >
-          <Markdown text={message.text} streaming={streaming} />
+          {segments.map((segment, index) =>
+            segment.kind === "ui" ? (
+              <GenerativeUi
+                key={`ui-${index}`}
+                code={segment.code}
+                streaming={streaming && !segment.closed}
+                onSendMessage={onSendMessage}
+              />
+            ) : (
+              <Markdown key={`text-${index}`} text={segment.text} streaming={streaming && index === segments.length - 1} />
+            ),
+          )}
         </div>
       )}
 
@@ -1589,6 +1606,7 @@ function AssistantTurn({
   onOpenAttached,
   onOpenSubAgents,
   onOpenUrl,
+  onSendMessage,
 }: {
   messages: MessageView[];
   user?: MessageView;
@@ -1603,6 +1621,7 @@ function AssistantTurn({
   onOpenAttached: (fileId: string) => void;
   onOpenSubAgents: (runId: string) => void;
   onOpenUrl: (url: string) => void;
+  onSendMessage?: (text: string) => void;
 }) {
   const [metaOpen, setMetaOpen] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(false);
@@ -1665,6 +1684,7 @@ function AssistantTurn({
         message={item.message}
         streaming={item.message.id === streamingId}
         onMetaToggle={toggleMeta}
+        onSendMessage={onSendMessage}
       />
     ) : null;
 
@@ -1756,6 +1776,7 @@ interface ListProps {
   onOpenAttached: (fileId: string) => void;
   onOpenSubAgent?: (runId: string) => void;
   onOpenUrl?: (url: string) => void;
+  onSendMessage?: (text: string) => void;
 }
 
 export function MessageList({
@@ -1772,6 +1793,7 @@ export function MessageList({
   onOpenAttached,
   onOpenSubAgent,
   onOpenUrl,
+  onSendMessage,
 }: ListProps) {
   const openUrl = onOpenUrl ?? ((url: string) => window.open(url, "_blank", "noopener,noreferrer"));
   const scroller = useRef<HTMLDivElement>(null);
@@ -1883,6 +1905,7 @@ export function MessageList({
                     onOpenAttached={onOpenAttached}
                     onOpenSubAgents={onOpenSubAgent ?? (() => {})}
                     onOpenUrl={openUrl}
+                    onSendMessage={onSendMessage}
                   />
                 )}
               </div>

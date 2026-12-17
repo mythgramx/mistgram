@@ -13,6 +13,7 @@ import type { SubAgentRuntime } from "../subagents/types.ts";
 import { loadContextSettings, manageContext, type ContextSettings } from "../context/index.ts";
 import { cancelSessionUserInputs } from "../interaction/index.ts";
 import { buildMemoryContext, loadMemorySettings, type MemorySettings } from "../memory/index.ts";
+import { generativeUiSection } from "../generativeui/index.ts";
 import { datadir } from "../datadir/index.ts";
 
 const log = createLogger("agent");
@@ -170,9 +171,13 @@ export class Agent {
     this.contextSettings = await loadContextSettings().catch(() => this.contextSettings);
     this.memorySettings = await loadMemorySettings().catch(() => this.memorySettings);
     const memoryEnabled = this.memorySettings?.enabled ?? true;
-    const system = this.opts.systemPrompt
+    const base = this.opts.systemPrompt
       ? renderSystemPrompt(this.opts.systemPrompt, session.workspace, memoryEnabled)
       : renderSystemPrompt(await loadSystemPrompt(), session.workspace, memoryEnabled);
+    // Generative UI is a capability, not a persona: appended last so a custom agent's prompt
+    // still leads, and dropped entirely when the setting is off.
+    const uiSection = await generativeUiSection().catch(() => null);
+    const system = uiSection ? `${base}\n\n${uiSection}` : base;
     if (!session.contextWindow && this.opts.model.contextWindow) {
       session.contextWindow = this.opts.model.contextWindow;
     }

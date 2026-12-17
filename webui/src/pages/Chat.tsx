@@ -178,6 +178,16 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
     }
   };
 
+  /** A generated page's form or button: send without touching the composer draft. */
+  const sendFromGeneratedUi = (value: string) => {
+    if (!id) return;
+    setError(null);
+    void api
+      .sendMessage(id, value, [])
+      .then(() => refreshSessions())
+      .catch((err) => setError((err as Error).message));
+  };
+
   const abort = async () => {
     if (!id) return;
     await api.abort(id);
@@ -563,6 +573,7 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
         onOpenAttached={openAttached}
         onOpenSubAgent={openSubAgent}
         onOpenUrl={openUrl}
+        onSendMessage={sendFromGeneratedUi}
       />
 
       {stream?.error && <div className="error-box" style={{ margin: "0 24px 12px" }}>{stream.error}</div>}

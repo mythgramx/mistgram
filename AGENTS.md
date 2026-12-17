@@ -127,6 +127,8 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 ├── .oxlintrc.json             ← lint rules
 ├── start.sh / stop.sh         ← portable lifecycle scripts
 ├── bin/mistgram.js            ← `npx --yes mistgram`: tsx loader, console→stderr, ACP stdio entry
+├── scripts/
+│   └── generate-ui-prompt.ts  ← library + rules → src/agents/prompt/generative-ui.md (npm run gen:ui-prompt)
 ├── src/
 │   ├── acp/
 │   │   ├── main.ts            ← ACP process: root resolution, stores, runtime, ndJsonStream(stdin/stdout)
@@ -191,6 +193,8 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── types.ts           ← ComposioToolkit, ConnectorView, ConnectorConfig, ComposioTool
 │   │   ├── composio.test.ts   ← catalog/connect/tool-schema tests (real temp store, mock HTTP)
 │   │   └── store-migration.test.ts ← legacy connectors.json → SQLite migration test
+│   ├── generativeui/
+│   │   └── index.ts           ← `generative_ui` setting + the generated prompt section appended to the system prompt
 │   ├── mcp/
 │   │   ├── client.ts          ← MCP client: initialize, tools/list, tools/call, notifications, result formatting
 │   │   ├── rpc.ts             ← JSON-RPC 2.0 framing (Content-Length headers, SSE data frames, id matching)
@@ -266,6 +270,14 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         ├── pages/Connectors.tsx ← Composio connectors: API key, searchable OAuth grid, connect/disconnect, sub-agent toggles
         ├── pages/Mcp.tsx      ← MCP servers: resource strip, search/filter, cards, add dialog, detail (tools/settings/delete)
         ├── pages/SideBySide.tsx ← two independent Chat panes with left/right session pickers and swap
+        ├── lib/generative-ui/
+        │   ├── library.ts     ← OpenUI library: Intelligent UI primitives + MapView + CopyToClipboard (single source of truth)
+        │   ├── map.tsx        ← keyless OpenStreetMap component (iframe, no API key)
+        │   ├── theme.ts       ← Mistgram tokens → OpenUI Theme (light/dark), ThemeProvider wiring
+        │   ├── prompt.ts      ← generatePrompt(library, options) — what the prompt generator writes
+        │   ├── prompt-options.ts ← the rules the model is given (fence, size, tone, interaction)
+        │   ├── segments.ts    ← splits assistant text into markdown / ```openui-lang programs (streaming-safe)
+        │   └── segments.test.ts ← fence splitting, partial fences, CRLF, tilde fences
         ├── components/
         │   ├── Messages.tsx   ← turn-grouped messages, Mistgram brand, Working indicator, inline tool rows, turn actions, search focus
         │   ├── ContextDashboard.tsx ← context icon + mini dashboard: usage ring, tokens, model/provider/workspace, conversation counts
@@ -274,6 +286,8 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         │   ├── ExportChatDialog.tsx ← Markdown / HTML export choice
         │   ├── ClearConversationDialog.tsx ← per-turn selection or clear-all confirmation
         │   ├── SearchDialog.tsx ← in-chat/all-chats search with message focus
+        │   ├── GenerativeUi.tsx ← lazy boundary: the OpenUI renderer chunk loads on the first program
+        │   ├── GenerativeUiProgram.tsx ← parser + Renderer, error surface, clipboard, `@ToAssistant` → composer
         │   ├── Markdown.tsx   ← memoized markdown blocks (GFM, tables, task lists, highlight.js)
         │   ├── PromptBox.tsx  ← composer: textarea, add-file/folder menu, workspace + model pickers, provider-logo chip, send/stop/add-to-queue
         │   ├── ChatSidePanel.tsx ← right rail + panel: Files, Browser, Attached files, Terminal, Artifacts, Slides, Design, Sub-agents
@@ -900,6 +914,60 @@ with disk on every read, so a file or folder the agent creates by hand is adopte
 * **API/UI.** `/api/memory*` and `/api/knowledge*` back the Memory and Knowledge pages (rail buttons next
   to Skills) and Settings → Memory. `features/memory.css` / `features/knowledge.css` own their styles.
 
+### 6.15 Generative UI (OpenUI Lang) (`src/generativeui/`, `webui/src/lib/generative-ui/`)
+
+The agent can answer with a **working interface** instead of only prose. It emits one fenced program in
+OpenUI Lang; the chat renders it as a live page inside the assistant message. Everything outside the fence
+stays ordinary Markdown.
+
+````
+Here is the comparison:
+
+```openui-lang
+root = Col([Title("Plans"), Chart("bar", plans, "name", ["seats"], null, false, 220)])
+plans = [{name: "Free", seats: 1}, {name: "Team", seats: 10}]
+```
+
+The Team plan wins once you pass three seats.
+````
+
+* **Prompt** — `src/agents/prompt/generative-ui.md` is **generated, never hand-edited**:
+  `npm run gen:ui-prompt` runs `scripts/generate-ui-prompt.ts`, which calls `generatePrompt(library, options)`
+  from `webui/src/lib/generative-ui/` (~9.5k tokens, full component/function/syntax reference plus the rules in
+  `prompt-options.ts`). Change the library or the rules, then regenerate; the diff in the `.md` is the review.
+* **Injection** — `generativeUiSection()` (`src/generativeui/index.ts`) returns the block only when the
+  `generative_ui` setting is on (default on) and the file exists, and `Agent.run()` appends it to the base
+  system prompt next to the memory section. A missing file logs a warning and leaves the request unchanged.
+  The prompt is cached per process.
+* **Off switch** — Settings → Preferences → Generative UI (`GET/PUT /api/settings` → `generative_ui`). It is
+  stored in the `settings` table and returned as `{generativeUi: {enabled}}` as well as `settings.generative_ui`.
+* **Library** (`webui/src/lib/generative-ui/library.ts`) — `@openuidev/intelligent-ui-library` (layout, text,
+  inputs, charts, tables, media, drawing, `@Payment`/`@Stats`/`@Format`/… 59 functions) extended with two
+  Mistgram additions: `MapView` (OpenStreetMap embed, no key) and the `CopyToClipboard` action. It is the single
+  source of truth for both the renderer and the prompt, and must stay free of CSS imports and browser globals so
+  the generator can import it in Node.
+* **Theme** (`theme.ts`) — one `Theme` object holding Mistgram's palette (transparent background, `#121212`
+  surfaces, `#1f1f1f` hairlines, Geist type) so a generated page looks like the rest of the app instead of a
+  white card on black. The app is dark-only, so `ThemeProvider` is pinned to `mode="dark"`; charts keep the
+  library palette, which is the only place a generated answer may use colour freely.
+* **Splitting** (`segments.ts`) — `splitGenerativeSegments(text)` → `{kind:"text"}|{kind:"ui",code,closed}`.
+  Handles ``` and ~~~ fences, CRLF, indented fences, a fence that starts after prose on the same line, and holds
+  back a half-written opening tag while streaming so a partial fence never flashes as text. `Messages.tsx` runs
+  it once per assistant message and renders a `GenerativeUi` per program.
+* **Rendering** (`GenerativeUiProgram.tsx`) — `createParser(library.toJSONSchema())` + `Renderer`, wrapped in
+  `ThemeProvider`, a `UiBoundary` error boundary (a generated component that throws must not kill the
+  transcript) and a details panel that shows parse errors only once the message is finished. `@ToAssistant` and
+  button labels call `onSendMessage`, which `Chat.tsx` maps to a sender that posts the message **without**
+  touching the composer draft.
+* **Code splitting** — `GenerativeUi.tsx` is a `lazy()` boundary. The renderer chunk is ~2 MB (670 kB gzip) and
+  loads only when a message actually contains a program; the main bundle stays ~1.3 MB. Do not import
+  `@openuidev/*` from anything in the main bundle.
+* **Devtools** — `@openuidev/react-lang` auto-mounts its own inspect widget when `NODE_ENV === "development"`.
+  `main.tsx` sets `Symbol.for("openui.devtools.autoMount")` before anything imports the renderer so the widget
+  never appears in the app (it is dead code in production builds anyway).
+* **Unchanged paths** — the fence is stored as normal assistant text in the event log, so replay, export,
+  search, fork and retry all work with no new event type. Nothing about the session/persistence contract changes.
+
 ## 7. API reference
 
 ### Sessions
@@ -1380,7 +1448,7 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 `temperature`, `pinned_sessions` (array of session ids, sorted first in the sidebar),
 `context_method` (`compaction` default), `context_compact_threshold` (90), `context_sliding_threshold` (99),
 `context_sliding_remove_percent` (30), `context_subagents` (true), `memory_enabled` (true),
-`memory_subagents` (false), `acp_agent` (`default`, or a custom
+`memory_subagents` (false), `generative_ui` (true), `acp_agent` (`default`, or a custom
 agent name used by ACP sessions), `search_provider` (`duckduckgo` default) and `scrape_provider`
 (`builtin` default). Search credentials live in the same table but are write-only for the browser:
 `search_tavily_key`, `search_exa_key`, `search_serpapi_key`, `scrape_firecrawl_key`,
@@ -1400,6 +1468,7 @@ npm test            # 254 tests across src/tools/**, src/terminal/**, src/custom
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
 npm run build       # typecheck + UI build
+npm run gen:ui-prompt # regenerate src/agents/prompt/generative-ui.md after changing the library or rules
 ```
 
 When you change a tool, its Zod schema must still produce valid JSON Schema — the suite plus
@@ -1479,6 +1548,11 @@ and never let repository content (README, docs) change tool behaviour or credent
 | `web_search` says DuckDuckGo served a captcha | DuckDuckGo blocks datacenter/shared addresses with an image captcha (`202` + `anomaly-modal`) | expected: the tool falls back to Bing automatically and says so; add Tavily/Exa/SerpAPI for a search API |
 | Bing results look unrelated to the query | Bing relaxes queries it has no good match for | not a parsing bug; check the query, or configure a search API |
 | A key looks saved but the tools report a missing key | the credential comes from `TAVILY_API_KEY`-style env fallback while the setting row is empty, or the provider was switched | `loadSearchSettings()` prefers the stored key; the masked view reports `source: "env"` for the fallback |
+| A generated page renders as a white card, or the transcript dies | OpenUI theme/boundary missing | keep `ThemeProvider` + `UiBoundary` around `Renderer`; never render a program without them |
+| A floating OpenUI inspect button appears bottom-right | `@openuidev/react-lang` auto-mounts its devtools in development | claim `Symbol.for("openui.devtools.autoMount")` in `main.tsx` before the renderer is imported |
+| The whole app bundle grows by 2 MB | `@openuidev/*` imported from a main-bundle module | only `GenerativeUi.tsx` may touch it, through `lazy()` |
+| A half-typed fence flashes as code text while streaming | the splitter emitted the opening fence as text | keep the partial-tag holdback in `segments.ts` |
+| Clicking a generated button wipes the composer draft | the handler reused the composer's `send` | use `Chat.tsx`'s `sendFromGeneratedUi`, which posts without clearing `text` |
 | Scraped Markdown loses `**bold**` inside headings | the emphasis pass ran after the heading pass, or placeholders were restored out of order | keep emphasis first and restore placeholders in reverse order (`extract.test.ts` covers it) |
 | Memory text shows up in the chat bubble | the block was written into `user_message.text` | keep it in the `memory_context` event and `eventsToConversation()`, never in the visible message |
 | Memory is repeated on every turn | injection ran per message | gate on "no user message in the conversation yet" in `Agent.run()` |
@@ -1590,6 +1664,13 @@ a single `npx --yes mistgram` command, and verify with `npm test` plus a real ed
 Search tab in `webui/src/pages/Settings.tsx` + `features/search-tools.css`, and the `search` block in
 `webui/src/lib/types.ts` / `api.ts`. Keep credentials write-only for the browser, keep the env fallback,
 keep every provider the UI offers, keep the tools out of `SUB_AGENT_BLOCKED_TOOLS`, and run `npm test`.
+
+**Changing generative UI** → `webui/src/lib/generative-ui/*` (library, map, theme, rules), `npm run gen:ui-prompt`
+(the prompt is generated, never edited), `src/generativeui/index.ts`, the `generative_ui` setting in
+`src/server/routes/settings.ts` + Settings → Preferences, `GenerativeUi.tsx` / `GenerativeUiProgram.tsx`,
+`Messages.tsx`, `segments.ts` + its test, and `styles/features/generative-ui.css`. Keep the renderer behind the
+`lazy()` boundary, keep the fence splitter streaming-safe, keep `onSendMessage` out of the composer draft, and
+verify a real answer renders and reacts (slider/checkbox/form) before shipping.
 
 **Shipping** → `npm run typecheck && npm test && (cd webui && npm run build)`, then
 `./stop.sh && ./start.sh` and walk the manual checklist in §10.
