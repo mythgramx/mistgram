@@ -4,6 +4,7 @@ import { ThemeProvider } from "@openuidev/intelligent-ui-library";
 import { ChevronDown, TriangleAlert } from "lucide-react";
 import { copyText } from "../lib/clipboard.ts";
 import { library } from "../lib/generative-ui/library.ts";
+import { loadUiState, saveUiState } from "../lib/generative-ui/state.ts";
 import { generativeUiTheme } from "../lib/generative-ui/theme.ts";
 
 interface Props {
@@ -14,6 +15,8 @@ interface Props {
   /** Sends `@ToAssistant` (and button labels) as the user's next message. */
   onSendMessage?: (text: string) => void;
   onOpenUrl?: (url: string) => void;
+  /** Where this program's form and `$var` state is remembered across a refresh. */
+  stateKey?: string;
 }
 
 function httpUrl(value: unknown): string | null {
@@ -69,9 +72,11 @@ function UiFallback({ code, reason }: { code: string; reason: string }) {
  * once the message is done. Actions are routed to the app: `@ToAssistant` becomes a real user
  * message, `@OpenUrl` opens a guarded http(s) tab, `@CopyToClipboard` copies.
  */
-export function GenerativeUiProgram({ code, streaming, onSendMessage, onOpenUrl }: Props) {
+export function GenerativeUiProgram({ code, streaming, onSendMessage, onOpenUrl, stateKey }: Props) {
   const [errors, setErrors] = useState<OpenUIError[]>([]);
   const lastErrorKey = useRef("");
+  // Read once per program: hydrating on every render would fight the user's input.
+  const [initialState] = useState(() => (stateKey ? loadUiState(stateKey) : undefined));
 
   useEffect(() => {
     lastErrorKey.current = "";
@@ -84,6 +89,13 @@ export function GenerativeUiProgram({ code, streaming, onSendMessage, onOpenUrl 
     lastErrorKey.current = key;
     setErrors(next);
   }, []);
+
+  const handleStateUpdate = useCallback(
+    (state: Record<string, unknown>) => {
+      if (stateKey) saveUiState(stateKey, state);
+    },
+    [stateKey],
+  );
 
   const handleAction = useCallback(
     (event: ActionEvent) => {
@@ -107,8 +119,9 @@ export function GenerativeUiProgram({ code, streaming, onSendMessage, onOpenUrl 
     [onOpenUrl, onSendMessage],
   );
 
-  // A reference that resolves later in the stream is not a failure; anything left at the end is.
-  const failed = !streaming && errors.some((error) => error.code !== "render-error");
+  // Warnings mean the program still renders, and a reference that resolves later in the
+  // stream is not a failure either; anything left at the end is.
+  const failed = !streaming && errors.some((error) => error.code !== "render-error" && error.severity !== "warning");
 
   return (
     <div className={`genui${streaming ? " is-streaming" : ""}`} data-generative-ui>
@@ -118,6 +131,8 @@ export function GenerativeUiProgram({ code, streaming, onSendMessage, onOpenUrl 
             response={code}
             library={library}
             isStreaming={streaming}
+            initialState={initialState}
+            onStateUpdate={handleStateUpdate}
             onAction={handleAction}
             onError={handleErrors}
             publishObservability={false}

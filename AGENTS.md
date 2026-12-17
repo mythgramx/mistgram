@@ -958,13 +958,25 @@ The Team plan wins once you pass three seats.
   `ThemeProvider`, a `UiBoundary` error boundary (a generated component that throws must not kill the
   transcript) and a details panel that shows parse errors only once the message is finished. `@ToAssistant` and
   button labels call `onSendMessage`, which `Chat.tsx` maps to a sender that posts the message **without**
-  touching the composer draft.
+  touching the composer draft. Errors marked `severity: "warning"` still render, so they never raise the
+  fallback panel.
+* **State** (`state.ts`) — `Renderer.onStateUpdate` hands back every form field and `$var`; it is saved per
+  `session:message:program` in sessionStorage and passed back as `initialState`, so a refresh keeps sliders,
+  tabs and typed text instead of resetting the page. 32 KB cap, empty state clears the key, and a private-mode
+  quota error is swallowed (a page that forgets its state still renders).
+* **Streaming** — a program is rendered while it streams (components appear as their statements complete), with
+  one exception: a program containing `HtmlView` waits for the fence to close, because its sandboxed iframe
+  would reload on every chunk.
 * **Code splitting** — `GenerativeUi.tsx` is a `lazy()` boundary. The renderer chunk is ~2 MB (670 kB gzip) and
   loads only when a message actually contains a program; the main bundle stays ~1.3 MB. Do not import
   `@openuidev/*` from anything in the main bundle.
 * **Devtools** — `@openuidev/react-lang` auto-mounts its own inspect widget when `NODE_ENV === "development"`.
   `main.tsx` sets `Symbol.for("openui.devtools.autoMount")` before anything imports the renderer so the widget
   never appears in the app (it is dead code in production builds anyway).
+* **Query() and Mutation() are deliberately unsupported.** They need a `toolProvider`, and a page rendered from
+  model output (itself influenced by untrusted web content) must not call the agent's tools — least of all
+  `shall_tool` — without the model in the loop. The prompt says so explicitly, and the library's `toolCalls`
+  option is off. Revisit only with a narrow, read-only provider.
 * **Unchanged paths** — the fence is stored as normal assistant text in the event log, so replay, export,
   search, fork and retry all work with no new event type. Nothing about the session/persistence contract changes.
 
@@ -1553,6 +1565,9 @@ and never let repository content (README, docs) change tool behaviour or credent
 | The whole app bundle grows by 2 MB | `@openuidev/*` imported from a main-bundle module | only `GenerativeUi.tsx` may touch it, through `lazy()` |
 | A half-typed fence flashes as code text while streaming | the splitter emitted the opening fence as text | keep the partial-tag holdback in `segments.ts` |
 | Clicking a generated button wipes the composer draft | the handler reused the composer's `send` | use `Chat.tsx`'s `sendFromGeneratedUi`, which posts without clearing `text` |
+| A generated page forgets every slider and field on refresh | `onStateUpdate`/`initialState` were not wired | persist the state map per message in sessionStorage (`generative-ui/state.ts`) |
+| A generated HTML page flickers while streaming | `HtmlView` reloads its iframe on every chunk | hold `HtmlView` programs until the fence closes |
+| A page with only warnings shows the "could not render" panel | every parse error was treated as fatal | ignore `severity: "warning"` |
 | Scraped Markdown loses `**bold**` inside headings | the emphasis pass ran after the heading pass, or placeholders were restored out of order | keep emphasis first and restore placeholders in reverse order (`extract.test.ts` covers it) |
 | Memory text shows up in the chat bubble | the block was written into `user_message.text` | keep it in the `memory_context` event and `eventsToConversation()`, never in the visible message |
 | Memory is repeated on every turn | injection ran per message | gate on "no user message in the conversation yet" in `Agent.run()` |
@@ -1668,9 +1683,10 @@ keep every provider the UI offers, keep the tools out of `SUB_AGENT_BLOCKED_TOOL
 **Changing generative UI** → `webui/src/lib/generative-ui/*` (library, map, theme, rules), `npm run gen:ui-prompt`
 (the prompt is generated, never edited), `src/generativeui/index.ts`, the `generative_ui` setting in
 `src/server/routes/settings.ts` + Settings → Preferences, `GenerativeUi.tsx` / `GenerativeUiProgram.tsx`,
-`Messages.tsx`, `segments.ts` + its test, and `styles/features/generative-ui.css`. Keep the renderer behind the
-`lazy()` boundary, keep the fence splitter streaming-safe, keep `onSendMessage` out of the composer draft, and
-verify a real answer renders and reacts (slider/checkbox/form) before shipping.
+`Messages.tsx`, `segments.ts` + `state.ts` and their tests, `library.test.ts` (add any new component to the
+smoke program), and `styles/features/generative-ui.css`. Keep the renderer behind the `lazy()` boundary, keep
+the fence splitter streaming-safe, keep `onSendMessage` out of the composer draft, keep `Query()`/`Mutation()`
+out of the prompt, and verify a real answer renders and reacts (slider/checkbox/form) before shipping.
 
 **Shipping** → `npm run typecheck && npm test && (cd webui && npm run build)`, then
 `./stop.sh && ./start.sh` and walk the manual checklist in §10.

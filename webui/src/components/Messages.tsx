@@ -27,6 +27,7 @@ import { requestOpenSubAgent } from "../lib/subAgentBus.ts";
 import { Markdown } from "./Markdown.tsx";
 import { GenerativeUi } from "./GenerativeUi.tsx";
 import { splitGenerativeSegments } from "../lib/generative-ui/segments.ts";
+import { stateStorageKey } from "../lib/generative-ui/state.ts";
 import {
   Bandage,
   Bot,
@@ -1162,11 +1163,14 @@ const AssistantText = memo(function AssistantText({
   streaming,
   onMetaToggle,
   onSendMessage,
+  stateScope,
 }: {
   message: MessageView;
   streaming: boolean;
   onMetaToggle?: () => void;
   onSendMessage?: (text: string) => void;
+  /** Session id: generated pages remember their form state per message. */
+  stateScope?: string;
 }) {
   const hasText = message.text.trim().length > 0;
   const segments = useMemo(() => (hasText ? splitGenerativeSegments(message.text) : []), [hasText, message.text]);
@@ -1193,6 +1197,7 @@ const AssistantText = memo(function AssistantText({
                 code={segment.code}
                 streaming={streaming && !segment.closed}
                 onSendMessage={onSendMessage}
+                stateKey={stateStorageKey(stateScope, message.id, index)}
               />
             ) : (
               <Markdown key={`text-${index}`} text={segment.text} streaming={streaming && index === segments.length - 1} />
@@ -1685,6 +1690,7 @@ function AssistantTurn({
         streaming={item.message.id === streamingId}
         onMetaToggle={toggleMeta}
         onSendMessage={onSendMessage}
+        stateScope={sessionId}
       />
     ) : null;
 
