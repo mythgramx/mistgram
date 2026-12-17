@@ -43,6 +43,8 @@ import { connectApplicationsConnectorsTool } from "./connect_applications_connec
 import { listAvailableMcpServersTool } from "./list_available_mcp_servers/tool.ts";
 import { connectLocalMcpServerTool } from "./connect_local_mcp_server/tool.ts";
 import { connectRemoteMcpTool } from "./connect_remote_mcp/tool.ts";
+import { memorySearchTool } from "./memory_search/tool.ts";
+import { knowledgeSearchTool } from "./knowledge_search/tool.ts";
 import {
   composioToolSpecs,
   executeRegisteredComposioTool,
@@ -93,6 +95,8 @@ export const ALL_TOOLS: ToolDef[] = [
   listAvailableMcpServersTool,
   connectLocalMcpServerTool,
   connectRemoteMcpTool,
+  memorySearchTool,
+  knowledgeSearchTool,
 ] as ToolDef[];
 
 const byName = new Map(ALL_TOOLS.map((t) => [t.name, t]));
@@ -108,14 +112,21 @@ export function zodToJsonSchema(schema: z.ZodType): Record<string, unknown> {
   return json;
 }
 
+export interface ToolSpecFeatures {
+  /** When false, `memory_search` is not offered (memory turned off in settings). */
+  memory?: boolean;
+}
+
 export function toolSpecs(
   model: { vision?: boolean | null },
   allowed?: Iterable<string>,
   connectorToolkits?: Set<string> | null,
   mcpServers?: Set<string> | null,
+  features?: ToolSpecFeatures,
 ): ToolSpec[] {
   const allow = allowed ? new Set(allowed) : null;
   const base = ALL_TOOLS.filter((t) => (t.name === "read_image" ? model.vision !== false : true))
+    .filter((t) => (t.name === "memory_search" ? features?.memory !== false : true))
     .filter((t) => !allow || allow.has(t.name))
     .map((t) => ({
       type: "function" as const,

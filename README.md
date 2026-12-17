@@ -17,6 +17,11 @@ when the tab closes, and the UI attaches to a live event stream with gap-free re
 - **Zod schemas** for every tool, converted to JSON Schema function definitions at request time.
 - **Skills.** Save reusable procedures under `.mistgram/skills`, manage them from the Skills page, and let the
   agent discover them with `list_skills` and read each `SKILL.md`.
+- **Memory that persists.** `MEMORY.md`, `USER.md`, `SOUL.md` and `TEMP-MEMORY.md` live in
+  `.mistgram/memory`. The agent reads them on the first message of every chat, rewrites them as it learns,
+  and searches them with `memory_search`. Manage or extend them on the Memory page.
+- **Knowledge base.** Group notes, docs pages, `curl` output or whole folders into named entries with a
+  "use when" hint; the agent finds them with `knowledge_search`. Manage them on the Knowledge page.
 - **OpenAI-compatible providers.** 37 built-in providers, custom providers, and local Ollama /
   LM Studio. Models are discovered from `/v1/models` and cached with context window, pricing and
   vision metadata; anything missing can be entered manually (`128k`, `1m`, `200000`).
@@ -157,6 +162,30 @@ they belong to. Environment variables are used as a fallback, so headless runs n
 
 The built-in scraper fetches pages directly from your machine, converts HTML to Markdown or text and
 extracts links and images; `crawl: true` follows same-site links up to `maxPages` and `maxDepth`.
+
+### Memory and knowledge
+
+Two stores keep the agent oriented across sessions. Both live in `.mistgram`, so they never clutter
+your project.
+
+**Memory** (`.mistgram/memory`) is written by the agent with its normal file tools:
+
+| File | Holds |
+| --- | --- |
+| `MEMORY.md` | Durable project facts, decisions, environment notes, lessons, open loops |
+| `USER.md` | Stable user profile, preferences, communication style, working agreements |
+| `SOUL.md` | Agent identity and operating principles |
+| `TEMP-MEMORY.md` | Work-in-progress notes the agent prunes |
+
+Files marked **Send with first request** are appended once, to the first message of every chat, so the
+agent starts with context instead of asking again. Add your own `.md` files on the Memory page and toggle
+each one. Settings → **Memory** has the master switch (off means nothing is injected and `memory_search`
+disappears) and the switch that shares memory with sub-agents.
+
+**Knowledge** (`.mistgram/knowledge`) holds entries you curate. Each entry has a name, a "use when" hint
+and one or more files, added by uploading a file or folder, fetching a docs URL as Markdown, running a
+`curl` command, or writing text directly. The agent searches every entry with `knowledge_search` and
+reads the file it needs. Edit, rename or delete entries on the Knowledge page.
 
 ### ACP (Agent Client Protocol)
 
@@ -300,6 +329,8 @@ All tools require absolute paths and run locally on your machine.
 | `fatch_web_urls` | Fetch a page or crawl a small site as Markdown, text, JSON, links and images |
 | `create_skill` | Save a completed skill directory into `.mistgram/skills` and register it |
 | `list_skills` | List saved skills with descriptions and absolute SKILL.md paths |
+| `memory_search` | Search every persistent memory file and return matching lines |
+| `knowledge_search` | Search every knowledge entry and return matching lines |
 | `shall_tool` | Run a shell command with live stdout/stderr streaming |
 | `list_available_mcp_servers` | List connected MCP servers, their status and enabled tools |
 | `connect_local_mcp_server` | Register a stdio MCP server from a pasted `mcpServers` JSON entry |
@@ -367,6 +398,8 @@ Created automatically next to where you launch the app:
   uploads/<session>/      files and folders attached in the UI
   skills/skills.json      skill registry (name, description, absolute SKILL.md path)
   skills/<name>/          saved skill files, including SKILL.md
+  memory/memory.json      memory registry; MEMORY.md, USER.md, SOUL.md, TEMP-MEMORY.md + custom files
+  knowledge/knowledge.json  knowledge registry; one folder per entry with KNOWLEDGE.md and files/
 ```
 
 Existing installs are migrated automatically on first start: `.mythgram/` is renamed to `.mistgram/`

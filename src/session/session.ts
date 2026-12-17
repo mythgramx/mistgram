@@ -247,25 +247,30 @@ export class AgentSession {
     this.emit({ type: "title", title });
   }
 
-  private userContent(text: string, attachments: Attachment[]): string {
+  private userContent(text: string, attachments: Attachment[], injectedContext = ""): string {
     const note = attachments.length
       ? `\n\n[Attached files for this request — read them with file_read before answering]\n${attachments
           .map((a) => `- ${a.path}${a.isDirectory ? "/ (directory)" : ""} (${a.name})`)
           .join("\n")}`
       : "";
-    return text + note;
+    return text + note + (injectedContext.trim() ? `\n\n${injectedContext}` : "");
   }
 
-  pushUserMessage(text: string, attachments: Attachment[] = []): string {
+  /**
+   * `injectedContext` is persistent memory appended to the model input only: the transcript keeps
+   * the user's own text, and a `memory_context` event makes replay rebuild the same content.
+   */
+  pushUserMessage(text: string, attachments: Attachment[] = [], injectedContext = ""): string {
     const messageId = newId("msg");
+    if (injectedContext.trim()) this.emit({ type: "memory_context", messageId, text: injectedContext });
     this.emit({ type: "user_message", messageId, text, attachments });
-    this.conversation.push({ role: "user", content: this.userContent(text, attachments) });
+    this.conversation.push({ role: "user", content: this.userContent(text, attachments, injectedContext) });
     return messageId;
   }
 
   /** Seed the model context without emitting another user bubble (used by retry). */
-  appendUserContent(text: string, attachments: Attachment[] = []) {
-    this.conversation.push({ role: "user", content: this.userContent(text, attachments) });
+  appendUserContent(text: string, attachments: Attachment[] = [], injectedContext = "") {
+    this.conversation.push({ role: "user", content: this.userContent(text, attachments, injectedContext) });
   }
 
   queueMessage(text: string, attachments: Attachment[] = [], retry = false, notify = true): QueuedMessage {

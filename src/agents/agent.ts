@@ -12,24 +12,36 @@ import { createSubAgentRuntime } from "../subagents/runtime.ts";
 import type { SubAgentRuntime } from "../subagents/types.ts";
 import { loadContextSettings, manageContext, type ContextSettings } from "../context/index.ts";
 import { cancelSessionUserInputs } from "../interaction/index.ts";
+import { buildMemoryContext, loadMemorySettings, type MemorySettings } from "../memory/index.ts";
+import { datadir } from "../datadir/index.ts";
 
 const log = createLogger("agent");
 
 let systemPromptTemplate: string | null = null;
 
-function renderSystemPrompt(template: string, workspace: string): string {
-  return template
+const MEMORY_PROMPT_BLOCK = /<!-- memory:start -->[\s\S]*?<!-- memory:end -->/;
+
+function renderSystemPrompt(template: string, workspace: string, memoryEnabled: boolean): string {
+  const text = memoryEnabled
+    ? template
+    : template.replace(
+        MEMORY_PROMPT_BLOCK,
+        "Memory is turned off in Settings → Memory: nothing is injected into requests and `memory_search` is unavailable.",
+      );
+  return text
     .replaceAll("${workspaceRoot}", workspace)
+    .replaceAll("${memoryDir}", datadir.memory)
+    .replaceAll("${knowledgeDir}", datadir.knowledge)
     .replaceAll("${platform}", `${platform()}`)
     .replaceAll("${date}", new Date().toISOString().slice(0, 10));
 }
 
-async function loadSystemPrompt(workspace: string): Promise<string> {
+async function loadSystemPrompt(): Promise<string> {
   if (!systemPromptTemplate) {
     const url = new URL("./prompt/system-prompt.md", import.meta.url);
     systemPromptTemplate = await readFile(url, "utf8");
   }
-  return renderSystemPrompt(systemPromptTemplate, workspace);
+  return systemPromptTemplate;
 }
 
 export interface AgentOptions {
@@ -67,7 +79,7 @@ export interface AgentRunSession {
   running: boolean;
   resetAbortController(): void;
   takeQueued(): QueuedMessage | undefined;
-  pushUserMessage(text: string, attachments?: Attachment[]): string;
+  pushUserMessage(text: string, attachments?: Attachment[], injectedContext?: string): string;
   setTitle(title: string): void;
   setStatus(status: SessionStatus): void;
   clearQueue(): void;
@@ -85,6 +97,7 @@ export interface AgentRunSession {
 export class Agent {
   private subAgentRuntime: SubAgentRuntime | null = null;
   private contextSettings: ContextSettings | null = null;
+  private memorySettings: MemorySettings | null = null;
 
   constructor(
     private session: AgentRunSession,
@@ -120,7 +133,13 @@ export class Agent {
       while (true) {
         const next = session.takeQueued();
         if (!next) break;
-        if (!next.retry) session.pushUserMessage(next.text, next.attachments);
+        if (!next.retry) {
+          // Memory is appended once, to the first user input of the session, so later turns and
+          // queued follow-ups do not repeat it.
+          const isFirstInput = !session.conversation.some((message) => message.role === "user");
+          const injected = isFirstInput ? await buildMemoryContext().catch(() => "") : "";
+          session.pushUserMessage(next.text, next.attachments, injected);
+        }
         if (session.title === "New chat") {
           const title = next.text.replace(/\s+/g, " ").trim().slice(0, 70) || "New chat";
           session.setTitle(title);
@@ -149,9 +168,11 @@ export class Agent {
     const session = this.session;
     session.setStatus("running");
     this.contextSettings = await loadContextSettings().catch(() => this.contextSettings);
+    this.memorySettings = await loadMemorySettings().catch(() => this.memorySettings);
+    const memoryEnabled = this.memorySettings?.enabled ?? true;
     const system = this.opts.systemPrompt
-      ? renderSystemPrompt(this.opts.systemPrompt, session.workspace)
-      : await loadSystemPrompt(session.workspace);
+      ? renderSystemPrompt(this.opts.systemPrompt, session.workspace, memoryEnabled)
+      : renderSystemPrompt(await loadSystemPrompt(), session.workspace, memoryEnabled);
     if (!session.contextWindow && this.opts.model.contextWindow) {
       session.contextWindow = this.opts.model.contextWindow;
     }
@@ -167,7 +188,13 @@ export class Agent {
       if (session.controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
 
       // Recomputed each iteration so connectors connected mid-turn become available immediately.
-      const tools = toolSpecs({ vision: this.opts.model.vision }, this.opts.allowedTools ?? undefined);
+      const tools = toolSpecs(
+        { vision: this.opts.model.vision },
+        this.opts.allowedTools ?? undefined,
+        undefined,
+        undefined,
+        { memory: memoryEnabled },
+      );
       const toolsTokens = Math.ceil(JSON.stringify(tools).length / 4);
 
       const managed = await manageContext({

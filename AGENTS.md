@@ -63,7 +63,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + session suite  (218 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + session suite  (254 tests)
 npm run acp                     # ACP agent over stdio (same as `npx --yes mistgram`)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
@@ -212,6 +212,8 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── compact/manager.ts ← context run registry, live event buffer, snapshot/SSE/abort
 │   │   ├── compact/run.ts     ← ContextRun (same RAM buffer + 2 s flush contract as sessions)
 │   │   └── context.test.ts    ← split/sliding/compaction/replay unit tests
+│   ├── memory/index.ts        ← memory.json registry, built-in MEMORY/USER/SOUL/TEMP-MEMORY, first-request context
+│   ├── knowledge/index.ts     ← knowledge.json registry, entry folders + KNOWLEDGE.md guides, upload/docs/curl/text
 │   ├── todos/index.ts         ← per-session todo list store (.mistgram/todos/<sessionId>.json)
 │   ├── artifacts/index.ts     ← artifacts.json registry, save/list/show/update/delete, media rejection
 │   ├── slides/index.ts        ← slides.json registry, organize/manage slide projects, per-slide files
@@ -227,18 +229,19 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── index.ts           ← ALL_TOOLS + toolSpecs() (Zod → JSON Schema)
 │   │   ├── types.ts           ← defineTool/ok/fail, ToolContext, ToolResult
 │   │   ├── shared.ts          ← text-extension allow-list + shared walk/read helpers
-│   │   └── <name>/{tool.ts,tool.test.ts}   ← 42 tools (incl. search/scrape, list/connect application + MCP servers)
+│   │   └── <name>/{tool.ts,tool.test.ts}   ← 44 tools (incl. search/scrape, list/connect application + MCP servers, memory/knowledge search)
 │   ├── server/
 │   │   ├── index.ts           ← Express bootstrap, middleware, static UI, WS, graceful shutdown
 │   │   ├── terminal.ts        ← `/api/terminal` WebSocket bridge (input, resize, restart, output replay)
 │   │   ├── sse.ts             ← per-session SSE with replay (?after= / Last-Event-ID) + `reset`
 │   │   ├── fsutil.ts          ← directory listing / path validation helpers
-│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,mcp,workspace,browser}.ts
+│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,mcp,memory,knowledge,workspace,browser}.ts
 │   ├── util/
 │   │   ├── ids.ts             ← newId() (crypto, no modulo bias), 30-char session ids
 │   │   ├── async.ts           ← sleep, Mutex, mapLimit, withTimeout
 │   │   ├── fs.ts              ← requireAbsolute, ensureDir, humanBytes
 │   │   ├── store.ts           ← shared JSON-store helpers (ids, safe names, path guards, atomic writes)
+│   │   ├── localSearch.ts     ← term/phrase line search + `path:line: text` rendering for memory/knowledge
 │   │   └── logger.ts          ← leveled logger
 │   └── worker/writer.ts       ← worker_threads SQLite writer (batched transactions)
 └── webui/
@@ -252,6 +255,8 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         ├── pages/Chat.tsx     ← session view: SessionStream, composer, abort, context dashboard, draft handoff, header menu, dialogs
         ├── pages/Settings.tsx ← settings page: Models / Preferences / Context / Connectors / Data / About, providers, logos, effort, chat import
         ├── pages/Archive.tsx  ← archived chat list with Unarchive
+        ├── pages/Memory.tsx   ← memory files: list/search, create/edit/delete, first-request toggle, settings banner
+        ├── pages/Knowledge.tsx ← knowledge base: entries with files, add via upload/docs/curl/text, file preview
         ├── pages/Skills.tsx   ← skill manager: create/edit/rename/delete/import/repair
         ├── pages/SubAgents.tsx ← sub-agent manager: create/edit/delete, tool allow-list, system-prompt upload
         ├── pages/CustomAgents.tsx ← custom-agent manager: create/edit/delete, tool selection, prompt upload, start chat
@@ -368,6 +373,10 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 ├── artifacts/artifacts.json + artifacts/<artifact-id>/<file>
 ├── slides/slides.json + slides/<project-id>/<slide-id>.html
 ├── designs/designs.json + designs/<design-id>/<file>.html
+├── memory/memory.json   (registry: filename, description, absolute path, sendWithFirstRequest, builtin)
+├── memory/{MEMORY,USER,SOUL,TEMP-MEMORY}.md + any custom .md file
+├── knowledge/knowledge.json   (registry: name, use-when, absolute paths, file list)
+├── knowledge/<entry>/KNOWLEDGE.md + knowledge/<entry>/files/…
 ├── sub-agent/sub-agent.json   (registry: name, description, tools, systemPromptPath)
 ├── sub-agent/<name>/system-prompt.md
 ├── todos/<sessionId>.json   (the session's current todo list)
@@ -516,6 +525,8 @@ while (true) {                 // no iteration cap — by design
 | `present_slides` | no | registers presented projects; chat shows an **Open** card, not an inline slide |
 | `present_design` | no | copies and presents an HTML design with responsive previews |
 | `embed_url` | no | embeds an http(s) URL (public or localhost) in the chat's Browser panel and shows an Open card |
+| `memory_search` | yes | line search across every memory file (`src/util/localSearch.ts`); hidden when memory is off |
+| `knowledge_search` | yes | line search across every entry's guide and files |
 | `read_todos` | yes | returns the session's current todos (id, content, status, priority) |
 | `todo_write` | no | replaces the session's complete todo list; the transcript renders it as a todo card, not a tool row |
 | `submit_plan` | no | sends an implementation plan for approve/edit/cancel review; waits 3 minutes |
@@ -856,6 +867,39 @@ one is intentional and part of the tool contract.
   primitives (`.settings-card`, `.settings-card-head`, `.hint`, `.field`, `.btn`) plus
   `features/search-tools.css` for the provider grid; do not introduce a second settings layout.
 
+### 6.15 Memory and knowledge (`src/memory/`, `src/knowledge/`)
+
+Two JSON-registry stores that live in the datadir, not the workspace, so the agent keeps state across
+sessions. Both are plain files the agent edits with `file_write` / `str_replace`; the stores reconcile
+with disk on every read, so a file or folder the agent creates by hand is adopted automatically.
+
+* **Memory** (`.mistgram/memory/`, `memory.json`). Built-in files are created on first boot and can be
+  edited but never deleted or renamed: `MEMORY.md` (durable project facts, decisions, environment notes,
+  lessons, open loops), `USER.md` (user profile, preferences, communication style, working agreements),
+  `SOUL.md` (stable identity and operating principles) and `TEMP-MEMORY.md` (work-in-progress scratchpad
+  the agent prunes). Custom `<name>.md` files are allowed; a description comes from a `description:`
+  frontmatter key, else the first heading.
+* **Injection.** `Agent.run()` appends `buildMemoryContext()` to the **first** user input of a session
+  only, as a `memory_context` event plus the model input. The transcript keeps the user's own text —
+  `materialize()` ignores the event, `eventsToConversation()` re-appends it so replay, retry and the
+  summary agent see exactly what the model saw. Each file is clipped at 20k chars and the block at 60k,
+  with an explicit "omitted" note instead of silent truncation.
+* **Settings.** `memory_enabled` (default true) is the master switch: off means no injection, no
+  `memory_search` in `toolSpecs()`, and the system prompt's memory block is replaced by a one-line note
+  (`<!-- memory:start -->…<!-- memory:end -->` markers). `memory_subagents` (default false) shares the
+  same files with sub-agent runs and grants them `memory_search` even when their stored allow-list
+  predates the tool.
+* **Knowledge** (`.mistgram/knowledge/`, `knowledge.json`). An entry is a folder `<slug>/` holding
+  `KNOWLEDGE.md` (frontmatter `name`, `use_when`) and `files/`. `createKnowledge()` accepts `upload`
+  (absolute file or folder, copied; staged uploads under `.mistgram/uploads` are removed afterwards),
+  `docs` (fetched with the **built-in** scraper to Markdown), `curl` (a `curl` command run through the
+  platform shell with a 60 s timeout and 2 MB cap) and `text` notes. Every entry needs at least one file.
+* **Tools.** `memory_search` and `knowledge_search` are read-only line searches over every file
+  (`src/util/localSearch.ts`: term scoring, phrase bonus, `path:line: text` output, 100-hit cap). They
+  never ask the user to repeat context; the model then `file_read`s a path.
+* **API/UI.** `/api/memory*` and `/api/knowledge*` back the Memory and Knowledge pages (rail buttons next
+  to Skills) and Settings → Memory. `features/memory.css` / `features/knowledge.css` own their styles.
+
 ## 7. API reference
 
 ### Sessions
@@ -965,6 +1009,11 @@ lives in `connector_settings` and `connectors`.
 | `POST` | `/api/skills/import` | import a skills.json registry (`{registry}` or raw JSON) |
 | `POST` | `/api/skills/repair` | recreate a missing skills folder/registry and rescan |
 | `GET` | `/api/skills/registry` | raw registry JSON + paths |
+| `GET` · `POST` | `/api/memory` | memory files + settings + paths / create `{filename, description, content?, sendWithFirstRequest?}` |
+| `GET` · `PATCH` · `DELETE` | `/api/memory/:id` | file + content / update `{filename?, description?, content?, sendWithFirstRequest?}` / delete (built-ins are protected) |
+| `GET` · `POST` | `/api/knowledge` | entries + paths / create `{name, useWhen, items[]}` |
+| `GET` · `PATCH` · `DELETE` | `/api/knowledge/:id` | entry / update `{name?, useWhen?, items?}` / delete the folder |
+| `GET` | `/api/knowledge/:id/file?file=` | preview one stored file (absolute path must belong to the entry) |
 | `GET` · `POST` | `/api/subagents` | list + storage status / create `{name, description, systemPrompt, tools?}` |
 | `GET` · `PATCH` · `DELETE` | `/api/subagents/:name` | detail + prompt / update `{description?, systemPrompt?, tools?}` / delete |
 | `GET` | `/api/subagents/tools` | assignable tool list (forbidden tools already removed) |
@@ -997,6 +1046,8 @@ lives in `connector_settings` and `connectors`.
 * `/` → `Home`
 * `/settings` → `SettingsPage` (full page, not an overlay; Back/Done return to the previous view)
 * `/archive` → `ArchivePage` (archived chats + Unarchive)
+* `/memory` → `MemoryPage` (memory files: search, create/edit/delete, first-request toggle, "memory is off" banner)
+* `/knowledge` → `KnowledgePage` (entries with file lists, add via upload/docs/curl/text, inline file preview)
 * `/skills` → `SkillsPage` (create/edit/rename/delete skills, import skills.json, repair the store)
 * `/sub-agents` → `SubAgentsPage` (create/edit/delete sub-agents, tool allow-list, prompt upload)
 * `/custom-agents` → `CustomAgentsPage` (create/edit/delete custom agents, tool selection, prompt upload, start chat)
@@ -1283,8 +1334,8 @@ indicator, the user-prompt truncation fade, and the composer abort button's past
 borders, tight radii, small type. The shell is a 52px icon rail; clicking empty rail space or the
 bottom sidebar button expands a chat-history sidebar (`Sidebar.tsx`, default 284px, resizable
 220–520px via its right-edge handle, collapsed again from its footer or the `×`). The rail exposes
-Skills, Sub-agents, Custom agents, Artifacts, Slides, Designs, Archive and Settings. The workspace and
-model pickers are centered overlays (`.picker-overlay` / `.picker-shell`).
+Memory, Knowledge, Skills, Sub-agents, Custom agents, Artifacts, Slides, Designs, Archive and
+Settings. The workspace and model pickers are centered overlays (`.picker-overlay` / `.picker-shell`).
 
 `--ui-scale` scales the whole `.app` with CSS `zoom`: `1` below 1280px, then `1.08` / `1.14` / `1.18`
 at 1280 / 1600 / 1920, and `1.3` at 2560. Keep `.app` at `width/height: 100%` — `zoom` already divides
@@ -1301,6 +1352,7 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 | --- | --- |
 | `status` | `status` |
 | `user_message` | `messageId`, `text`, `attachments?` |
+| `memory_context` | `messageId`, `text` — persistent memory appended to that user message in the model input; never rendered in the transcript |
 | `message_start` | `messageId`, `role: "assistant"` |
 | `text_delta` | `messageId`, `text` |
 | `reasoning_delta` | `messageId`, `text` |
@@ -1327,7 +1379,8 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 `default_workspace`, `default_provider`, `default_model`, `reasoning_effort` (defaults to `default`),
 `temperature`, `pinned_sessions` (array of session ids, sorted first in the sidebar),
 `context_method` (`compaction` default), `context_compact_threshold` (90), `context_sliding_threshold` (99),
-`context_sliding_remove_percent` (30), `context_subagents` (true), `acp_agent` (`default`, or a custom
+`context_sliding_remove_percent` (30), `context_subagents` (true), `memory_enabled` (true),
+`memory_subagents` (false), `acp_agent` (`default`, or a custom
 agent name used by ACP sessions), `search_provider` (`duckduckgo` default) and `scrape_provider`
 (`builtin` default). Search credentials live in the same table but are write-only for the browser:
 `search_tavily_key`, `search_exa_key`, `search_serpapi_key`, `scrape_firecrawl_key`,
@@ -1341,8 +1394,9 @@ MCP settings live in the `mcp_settings` table (`sub_agent_access`), not in `sett
 ### Automated
 
 ```bash
-npm test            # 218 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
-                    # src/composio/**, src/mcp/**, src/acp/**, src/search/**, src/scrape/** and src/session/**
+npm test            # 254 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
+                    # src/composio/**, src/mcp/**, src/acp/**, src/search/**, src/scrape/**, src/memory/**,
+                    # src/knowledge/** and src/session/**
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
 npm run build       # typecheck + UI build
@@ -1425,6 +1479,10 @@ and never let repository content (README, docs) change tool behaviour or credent
 | Bing results look unrelated to the query | Bing relaxes queries it has no good match for | not a parsing bug; check the query, or configure a search API |
 | A key looks saved but the tools report a missing key | the credential comes from `TAVILY_API_KEY`-style env fallback while the setting row is empty, or the provider was switched | `loadSearchSettings()` prefers the stored key; the masked view reports `source: "env"` for the fallback |
 | Scraped Markdown loses `**bold**` inside headings | the emphasis pass ran after the heading pass, or placeholders were restored out of order | keep emphasis first and restore placeholders in reverse order (`extract.test.ts` covers it) |
+| Memory text shows up in the chat bubble | the block was written into `user_message.text` | keep it in the `memory_context` event and `eventsToConversation()`, never in the visible message |
+| Memory is repeated on every turn | injection ran per message | gate on "no user message in the conversation yet" in `Agent.run()` |
+| `memory_search` is offered while memory is off | `toolSpecs()` was called without the `features` flag | pass `{memory}` from `loadMemorySettings()` on every iteration |
+| A hand-written memory/knowledge folder is ignored | the store only read the registry | `reconcileUnlocked()` must adopt files/folders on every list call |
 
 ---
 
@@ -1481,6 +1539,14 @@ sites, `src/session/events.ts` (`context_*` events + replay), `src/server/routes
 Context tab, and `ContextRunsDialog.tsx`. Never touch the system prompt or the latest user input; keep
 `removeStart`/`removedCount` consistent between live compaction and `eventsToConversation()`. Verify both
 methods with a real or mock provider, including a long tool loop and a sub-agent run. Run `npm test`.
+
+**Changing memory or knowledge** → `src/memory/index.ts` / `src/knowledge/index.ts` (registry + reconciliation),
+`src/util/localSearch.ts`, the `memory_search` / `knowledge_search` tools and their tests,
+`src/server/routes/memory.ts` / `knowledge.ts`, `src/server/index.ts` + `src/acp/main.ts` (store bootstrap),
+`src/agents/agent.ts` (first-request injection + prompt markers), `src/session/events.ts` (`memory_context`
++ `eventsToConversation`), `src/subagents/runner.ts` + `runtime.ts` (`memory_subagents`), the Memory/Knowledge
+pages, Settings → Memory, and `features/memory.css` / `knowledge.css`. Keep the transcript free of the memory
+block, keep injection on the first user message only, and run `npm test`.
 
 **Changing skills** → update `src/skills/index.ts`, the `create_skill` / `list_skills` tools, `src/server/routes/skills.ts`,
 `webui/src/pages/Skills.tsx`, and keep `skills.json` rows `{name, description, path}` with an absolute SKILL.md path.

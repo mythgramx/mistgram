@@ -84,6 +84,7 @@ export interface ContextState {
 
 export type AgentEvent =
   | { type: "status"; status: SessionStatus }
+  | { type: "memory_context"; messageId: string; text: string }
   | { type: "user_message"; messageId: string; text: string; attachments?: Attachment[] }
   | { type: "message_start"; messageId: string; role: "assistant" }
   | { type: "text_delta"; messageId: string; text: string }
@@ -275,6 +276,8 @@ export interface MessageView {
 export function eventsToConversation(events: { seq: number; type: string; data: string; ts: number }[]): import("../providers/types.ts").ChatMessage[] {
   const conversation: import("../providers/types.ts").ChatMessage[] = [];
   let current: import("../providers/types.ts").ChatMessage | null = null;
+  /** Memory block emitted before the user message it belongs to. */
+  let pendingInjected = "";
 
   const flushAssistant = () => {
     if (!current) return;
@@ -290,12 +293,21 @@ export function eventsToConversation(events: { seq: number; type: string; data: 
       continue;
     }
     switch (ev.type) {
+      case "memory_context":
+        // Memory is part of the first user turn, not a message of its own.
+        pendingInjected = String(payload.text ?? "");
+        break;
       case "user_message":
         flushAssistant();
-        conversation.push({ role: "user", content: payload.text ?? "" });
+        conversation.push({
+          role: "user",
+          content: `${payload.text ?? ""}${pendingInjected ? `\n\n${pendingInjected}` : ""}`,
+        });
+        pendingInjected = "";
         break;
       case "retry":
         flushAssistant();
+        pendingInjected = "";
         while (conversation.length && conversation[conversation.length - 1].role !== "user") conversation.pop();
         break;
       case "message_start":
@@ -556,6 +568,22 @@ export function materialize(events: { seq: number; type: string; data: string; t
     }
   }
   return messages;
+}
+
+/**
+ * The memory block recorded for one user message, if the session has memory enabled.
+ * Retrying a first turn must re-attach it: the event log keeps it, so the live conversation must too.
+ */
+export function memoryContextFor(events: { type: string; data: string }[], messageId: string): string {
+  let text = "";
+  for (const event of events) {
+    if (event.type !== "memory_context") continue;
+    try {
+      const payload = JSON.parse(event.data);
+      if (payload.messageId === messageId) text = String(payload.text ?? "");
+    } catch {}
+  }
+  return text;
 }
 
 /**

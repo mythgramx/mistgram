@@ -166,14 +166,15 @@ export class AcpSession implements AgentRunSession {
     this.queue = [];
   }
 
-  pushUserMessage(text: string, attachments: Attachment[] = []): string {
+  pushUserMessage(text: string, attachments: Attachment[] = [], injectedContext = ""): string {
     const messageId = newId("msg");
     const note = attachments.length
       ? `\n\n[Attached files for this request — read them with file_read before answering]\n${attachments
           .map((a) => `- ${a.path}${a.isDirectory ? "/ (directory)" : ""} (${a.name})`)
           .join("\n")}`
       : "";
-    this.conversation.push({ role: "user", content: text + note });
+    const memory = injectedContext.trim() ? `\n\n${injectedContext}` : "";
+    this.conversation.push({ role: "user", content: text + note + memory });
     return messageId;
   }
 

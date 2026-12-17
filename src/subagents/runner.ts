@@ -6,6 +6,7 @@ import type { ChatMessage, ModelInfo, ProviderConfig } from "../providers/types.
 import { streamWithDegradation } from "../agents/stream.ts";
 import { newId } from "../util/ids.ts";
 import { loadContextSettings, manageContext } from "../context/index.ts";
+import { buildMemoryContext } from "../memory/index.ts";
 import type { SubAgentRun } from "./run.ts";
 
 export interface SubAgentRunnerInput {
@@ -22,6 +23,8 @@ export interface SubAgentRunnerInput {
   connectorToolkits?: string[];
   /** MCP servers this sub-agent may use. */
   mcpServers?: string[];
+  /** Persistent memory is shared with this run (settings: memory + sub-agents). */
+  memory?: boolean;
 }
 
 interface AccumulatedToolCall {
@@ -43,7 +46,11 @@ export async function runSubAgent(run: SubAgentRun, input: SubAgentRunnerInput):
   const allowed = new Set(input.allowedTools);
   const connectorToolkits = new Set(input.connectorToolkits ?? []);
   const mcpServers = new Set(input.mcpServers ?? []);
-  const specs = toolSpecs({ vision: input.model.vision }, allowed, connectorToolkits, mcpServers);
+  const memory = input.memory === true;
+  // Memory is a global capability: when the user shares it with sub-agents the tool is granted
+  // even if this agent's stored allow-list predates it.
+  if (memory) allowed.add("memory_search");
+  const specs = toolSpecs({ vision: input.model.vision }, allowed, connectorToolkits, mcpServers, { memory });
   for (const name of composioToolNames(connectorToolkits)) allowed.add(name);
   for (const name of mcpToolNames(mcpServers)) allowed.add(name);
   const toolsTokens = Math.ceil(JSON.stringify(specs).length / 4);
@@ -56,9 +63,11 @@ export async function runSubAgent(run: SubAgentRun, input: SubAgentRunnerInput):
       : contextMethod === "sliding"
         ? (contextSettings?.slidingThreshold ?? null)
         : null;
+  const memoryContext = memory ? await buildMemoryContext().catch(() => "") : "";
+  const taskMessage = buildUserMessage(input.task, input.context);
   let messages: ChatMessage[] = [
     { role: "system", content: input.systemPrompt },
-    { role: "user", content: buildUserMessage(input.task, input.context) },
+    { role: "user", content: memoryContext ? `${taskMessage}\n\n${memoryContext}` : taskMessage },
   ];
 
   while (true) {

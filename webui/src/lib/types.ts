@@ -329,6 +329,8 @@ export interface Settings {
   context_sliding_threshold?: number;
   context_sliding_remove_percent?: number;
   context_subagents?: boolean;
+  memory_enabled?: boolean;
+  memory_subagents?: boolean;
   search_provider?: SearchProvider;
   scrape_provider?: ScrapeProvider;
 }
@@ -742,4 +744,82 @@ export interface AcpOverview {
   model: { id: string; name: string; contextWindow: number | null } | null;
   ready: boolean;
   issue: string | null;
+}
+
+export interface MemoryFile {
+  id: string;
+  name: string;
+  filename: string;
+  description: string;
+  file: string;
+  sendWithFirstRequest: boolean;
+  builtin: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface MemorySettingsView {
+  enabled: boolean;
+  subagents: boolean;
+}
+
+export interface MemoryResponse {
+  files: MemoryFile[];
+  settings: MemorySettingsView;
+  dir: string;
+  registryFile: string;
+  count: number;
+}
+
+export interface MemoryDetail {
+  memory: MemoryFile;
+  content: string;
+}
+
+export type KnowledgeItemKind = "upload" | "docs" | "curl" | "text";
+
+export interface KnowledgeItem {
+  kind: KnowledgeItemKind;
+  /** upload: absolute file or folder path. */
+  path?: string;
+  /** docs: page URL. */
+  url?: string;
+  /** curl: the command to run. */
+  command?: string;
+  /** text: optional file name and the note content. */
+  name?: string;
+  content?: string;
+}
+
+export interface KnowledgeFileEntry {
+  name: string;
+  file: string;
+  size: number;
+  kind: KnowledgeItemKind | "file";
+}
+
+export interface KnowledgeRecord {
+  id: string;
+  name: string;
+  slug: string;
+  useWhen: string;
+  dir: string;
+  filesDir: string;
+  files: KnowledgeFileEntry[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface KnowledgeResponse {
+  knowledge: KnowledgeRecord[];
+  dir: string;
+  registryFile: string;
+  count: number;
+  entry?: KnowledgeRecord;
+}
+
+export interface KnowledgeFileDetail {
+  knowledge: KnowledgeRecord;
+  file: string;
+  content: string;
 }

@@ -34,6 +34,8 @@ const DEFAULTS: Record<string, unknown> = {
   context_sliding_threshold: DEFAULT_CONTEXT_SETTINGS.slidingThreshold,
   context_sliding_remove_percent: DEFAULT_CONTEXT_SETTINGS.slidingRemovePercent,
   context_subagents: DEFAULT_CONTEXT_SETTINGS.subagents,
+  memory_enabled: true,
+  memory_subagents: false,
   acp_agent: "default",
   search_provider: DEFAULT_SEARCH_PROVIDER,
   scrape_provider: DEFAULT_SCRAPE_PROVIDER,
@@ -146,6 +148,12 @@ settingsRouter.put("/", async (req, res, next) => {
         body[key] = normalizeContextValue(key, body[key]);
       } catch (err) {
         return res.status(400).json({ error: (err as Error).message });
+      }
+    }
+    for (const key of ["memory_enabled", "memory_subagents"]) {
+      if (!(key in body)) continue;
+      if (typeof body[key] !== "boolean") {
+        return res.status(400).json({ error: `${key} must be true or false.` });
       }
     }
     if ("search_provider" in body && !isSearchProvider(body.search_provider)) {

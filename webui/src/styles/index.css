@@ -92,3 +92,7 @@
 
 /* Agent Client Protocol */
 @import "./features/acp.css";
+
+/* Memory and knowledge stores */
+@import "./features/memory.css";
+@import "./features/knowledge.css";

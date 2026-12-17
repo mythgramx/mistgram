@@ -8,6 +8,7 @@ import { publish, type SessionSummary } from "./bus.ts";
 import {
   materialize,
   eventsToConversation,
+  memoryContextFor,
   readContextState,
   withPendingTail,
   type Attachment,
@@ -446,7 +447,11 @@ class SessionManager {
 
     const opts = await this.resolveOptions(session);
     session.conversation = eventsToConversation(events.filter((event) => event.seq < lastUser.seq));
-    session.appendUserContent(payload.text ?? "", payload.attachments ?? []);
+    session.appendUserContent(
+      payload.text ?? "",
+      payload.attachments ?? [],
+      memoryContextFor(events, payload.messageId),
+    );
     session.emit({ type: "retry", userMessageId: payload.messageId });
     session.setStatus("running");
     session.running = true;
@@ -528,11 +533,25 @@ class SessionManager {
       const turnIds = new Set(opts.turnIds ?? []);
       if (!turnIds.size) throw new Error("Select at least one turn to clear.");
       const starts: number[] = [];
-      for (const event of events) {
+      for (let index = 0; index < events.length; index++) {
+        const event = events[index];
         if (event.type !== "user_message" && event.type !== "message_start") continue;
+        let messageId: unknown;
         try {
-          if (turnIds.has(JSON.parse(event.data).messageId)) starts.push(event.seq);
-        } catch {}
+          messageId = JSON.parse(event.data).messageId;
+        } catch {
+          continue;
+        }
+        if (!turnIds.has(String(messageId))) continue;
+        // The memory block recorded before a first user message belongs to that turn.
+        const previous = events[index - 1];
+        let start = event.seq;
+        if (event.type === "user_message" && previous?.type === "memory_context") {
+          try {
+            if (JSON.parse(previous.data).messageId === messageId) start = previous.seq;
+          } catch {}
+        }
+        starts.push(start);
       }
       if (!starts.length) throw new Error("No matching turns found.");
       for (const start of starts) {

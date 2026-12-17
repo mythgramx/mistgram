@@ -4,7 +4,7 @@ import type { SessionSummary, SettingsResponse } from "../lib/types.ts";
 import { api } from "../lib/api.ts";
 import { useResizable, SIDEBAR_WIDTH_DEFAULTS, SIDEBAR_WIDTH_KEYS } from "../lib/useResizable.ts";
 import { ChatMenu } from "./ChatMenu.tsx";
-import { Archive, Bot, Boxes, Ellipsis, House, MessageSquare, Palette, PanelLeft, Pin, Plug, Plus, Presentation, Settings, Sparkles, UserRound, X } from "lucide-react";
+import { Archive, BookOpen, Bot, Boxes, Brain, Ellipsis, House, MessageSquare, Palette, PanelLeft, Pin, Plug, Plus, Presentation, Settings, Sparkles, UserRound, X } from "lucide-react";
 import { McpIcon } from "./McpIcon.tsx";
 import { Logo } from "./Logo.tsx";
 
@@ -159,6 +159,18 @@ export function Sidebar({ sessions, settings, open, onOpenChange, onNewChat, onO
     navigate("/archive");
   };
 
+  const openMemory = () => {
+    setOpen(false);
+    setChatMenu(null);
+    navigate("/memory");
+  };
+
+  const openKnowledge = () => {
+    setOpen(false);
+    setChatMenu(null);
+    navigate("/knowledge");
+  };
+
   const openSkills = () => {
     setOpen(false);
     setChatMenu(null);
@@ -283,6 +295,22 @@ export function Sidebar({ sessions, settings, open, onOpenChange, onNewChat, onO
           <House size={19} />
         </button>
         <button
+          className={`rail-btn${location.pathname === "/memory" ? " active" : ""}`}
+          data-label="Memory"
+          aria-label="Memory"
+          onClick={openMemory}
+        >
+          <Brain size={19} />
+        </button>
+        <button
+          className={`rail-btn${location.pathname === "/knowledge" ? " active" : ""}`}
+          data-label="Knowledge"
+          aria-label="Knowledge"
+          onClick={openKnowledge}
+        >
+          <BookOpen size={19} />
+        </button>
+        <button
           className={`rail-btn${location.pathname === "/skills" ? " active" : ""}`}
           data-label="Skills"
           aria-label="Skills"
@@ -388,6 +416,12 @@ export function Sidebar({ sessions, settings, open, onOpenChange, onNewChat, onO
           <span className="kbd">⌘K</span>
         </button>
 
+        <button className={`sidebar-action${location.pathname === "/memory" ? " active" : ""}`} onClick={openMemory}>
+          <Brain size={19} /> Memory
+        </button>
+        <button className={`sidebar-action${location.pathname === "/knowledge" ? " active" : ""}`} onClick={openKnowledge}>
+          <BookOpen size={19} /> Knowledge
+        </button>
         <button className={`sidebar-action${location.pathname === "/skills" ? " active" : ""}`} onClick={openSkills}>
           <Sparkles size={19} /> Skills
         </button>

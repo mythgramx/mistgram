@@ -1,0 +1,145 @@
+/* ---------- memory page ---------- */
+
+.memory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.memory-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-3);
+  padding: 14px 16px;
+}
+
+.memory-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.memory-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.memory-card-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.memory-name {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--fg);
+}
+
+.memory-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.memory-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.memory-switch input {
+  accent-color: var(--fg);
+}
+
+.memory-desc {
+  margin: 10px 0 6px;
+  font-size: 13px;
+  color: var(--fg);
+}
+
+.memory-path {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.memory-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.memory-muted {
+  font-size: 11.5px;
+  color: var(--faint);
+}
+
+.memory-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.memory-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.memory-banner > div {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+}
+
+.memory-banner strong {
+  font-size: 13px;
+  color: var(--fg);
+}
+
+.memory-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+@media (max-width: 720px) {
+  .memory-card-head {
+    flex-wrap: wrap;
+  }
+
+  .memory-switch {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

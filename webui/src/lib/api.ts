@@ -18,6 +18,13 @@ import type {
   CustomAgentsResponse,
   CustomAgentToolInfo,
   Design,
+  KnowledgeFileDetail,
+  KnowledgeItem,
+  KnowledgeRecord,
+  KnowledgeResponse,
+  MemoryDetail,
+  MemoryFile,
+  MemoryResponse,
   DesignsResponse,
   DirListing,
   ExportPayload,
@@ -361,6 +368,38 @@ export const api = {
       `/connectors/${encodeURIComponent(slug)}`,
       { method: "PATCH", body: JSON.stringify(body) },
     ),
+
+  memory: () => request<MemoryResponse>("/memory"),
+  memoryFile: (id: string) => request<MemoryDetail>(`/memory/${encodeURIComponent(id)}`),
+  createMemory: (body: {
+    filename: string;
+    description: string;
+    content: string;
+    sendWithFirstRequest: boolean;
+  }) => request<MemoryResponse & { memory: MemoryFile }>("/memory", { method: "POST", body: JSON.stringify(body) }),
+  updateMemory: (
+    id: string,
+    body: { filename?: string; description?: string; content?: string; sendWithFirstRequest?: boolean },
+  ) =>
+    request<MemoryResponse & { memory: MemoryFile }>(`/memory/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteMemory: (id: string) =>
+    request<MemoryResponse & { deleted: boolean }>(`/memory/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  knowledge: () => request<KnowledgeResponse>("/knowledge"),
+  createKnowledge: (body: { name: string; useWhen: string; items: KnowledgeItem[] }) =>
+    request<KnowledgeResponse>("/knowledge", { method: "POST", body: JSON.stringify(body) }),
+  updateKnowledge: (id: string, body: { name?: string; useWhen?: string; items?: KnowledgeItem[] }) =>
+    request<KnowledgeResponse & { entry: KnowledgeRecord }>(`/knowledge/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteKnowledge: (id: string) =>
+    request<KnowledgeResponse & { deleted: boolean }>(`/knowledge/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  knowledgeFile: (id: string, file: string) =>
+    request<KnowledgeFileDetail>(`/knowledge/${encodeURIComponent(id)}/file?file=${encodeURIComponent(file)}`),
 };
 
 export function attachedFileUrl(sessionId: string, fileId: string, mode: "raw" | "download" = "raw"): string {

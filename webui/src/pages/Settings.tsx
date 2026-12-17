@@ -17,6 +17,8 @@ import type {
 } from "../lib/types.ts";
 import {
   ArrowLeft,
+  BookOpen,
+  Brain,
   Cable,
   Check,
   ChevronRight,
@@ -685,7 +687,9 @@ export function SettingsPage({ onChanged }: Props) {
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [meta, setMeta] = useState<{ datadir: string; defaultWorkspace: string; platform: string } | null>(null);
-  const [tab, setTab] = useState<"models" | "preferences" | "context" | "search" | "connectors" | "mcp" | "acp" | "data" | "about">("models");
+  const [tab, setTab] = useState<
+    "models" | "preferences" | "context" | "memory" | "search" | "connectors" | "mcp" | "acp" | "data" | "about"
+  >("models");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: "", baseUrl: "", apiKey: "" });
@@ -710,6 +714,11 @@ export function SettingsPage({ onChanged }: Props) {
   const [contextBusy, setContextBusy] = useState(false);
   const [contextError, setContextError] = useState<string | null>(null);
   const [contextNotice, setContextNotice] = useState<string | null>(null);
+  const [memoryEnabled, setMemoryEnabled] = useState(true);
+  const [memorySubagents, setMemorySubagents] = useState(false);
+  const [memoryBusy, setMemoryBusy] = useState(false);
+  const [memoryError, setMemoryError] = useState<string | null>(null);
+  const [memoryNotice, setMemoryNotice] = useState<string | null>(null);
   const [searchData, setSearchData] = useState<SearchConfigView | null>(null);
   const [searchProvider, setSearchProvider] = useState<SearchProvider>("duckduckgo");
   const [scrapeProvider, setScrapeProvider] = useState<ScrapeProvider>("builtin");
@@ -789,6 +798,8 @@ export function SettingsPage({ onChanged }: Props) {
     setContextSliding(String(context.slidingThreshold));
     setContextRemove(String(context.slidingRemovePercent));
     setContextSubagents(context.subagents);
+    setMemoryEnabled(settingsRes.settings.memory_enabled ?? true);
+    setMemorySubagents(settingsRes.settings.memory_subagents ?? false);
     if (settingsRes.search) {
       setSearchData(settingsRes.search);
       setSearchProvider(settingsRes.search.provider);
@@ -1075,6 +1086,35 @@ export function SettingsPage({ onChanged }: Props) {
     return () => clearTimeout(timer);
   }, [contextNotice]);
 
+  const saveMemory = async (patch: { memory_enabled?: boolean; memory_subagents?: boolean }) => {
+    setMemoryBusy(true);
+    setMemoryError(null);
+    setMemoryNotice(null);
+    const previous = { enabled: memoryEnabled, subagents: memorySubagents };
+    if (patch.memory_enabled !== undefined) setMemoryEnabled(patch.memory_enabled);
+    if (patch.memory_subagents !== undefined) setMemorySubagents(patch.memory_subagents);
+    try {
+      const res = await api.saveSettings(patch);
+      setSettings(res.settings);
+      setMemoryEnabled(res.settings.memory_enabled ?? true);
+      setMemorySubagents(res.settings.memory_subagents ?? false);
+      setMemoryNotice("Memory settings saved.");
+      onChanged();
+    } catch (err) {
+      setMemoryEnabled(previous.enabled);
+      setMemorySubagents(previous.subagents);
+      setMemoryError((err as Error).message);
+    } finally {
+      setMemoryBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!memoryNotice) return;
+    const timer = setTimeout(() => setMemoryNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [memoryNotice]);
+
   const changeWorkspace = async (path: string) => {
     await api.setDefaultWorkspace(path);
     setPickerOpen(false);
@@ -1178,6 +1218,10 @@ export function SettingsPage({ onChanged }: Props) {
           <button className={`settings-nav-item${tab === "context" ? " active" : ""}`} onClick={() => setTab("context")}>
             <Gauge size={17} />
             <span>Context</span>
+          </button>
+          <button className={`settings-nav-item${tab === "memory" ? " active" : ""}`} onClick={() => setTab("memory")}>
+            <Brain size={17} />
+            <span>Memory</span>
           </button>
           <button className={`settings-nav-item${tab === "search" ? " active" : ""}`} onClick={() => setTab("search")}>
             <Search size={17} />
@@ -1697,6 +1741,130 @@ export function SettingsPage({ onChanged }: Props) {
                   {contextBusy ? "Saving…" : "Save context settings"}
                 </button>
               </div>
+            </>
+          )}
+
+          {tab === "memory" && (
+            <>
+              <div className="settings-page-head">
+                <div>
+                  <h2>Memory</h2>
+                  <p>
+                    Persistent files the agent reads and rewrites so it evolves between sessions. Everything lives in
+                    <code> .mistgram/memory</code>.
+                  </p>
+                </div>
+                <div className="skills-actions">
+                  <button className="btn" onClick={() => navigate("/memory")}>
+                    <Brain size={15} /> Open memory
+                  </button>
+                  <button className="btn" onClick={() => navigate("/knowledge")}>
+                    <BookOpen size={15} /> Open knowledge
+                  </button>
+                </div>
+              </div>
+
+              {memoryError && <div className="error-box">{memoryError}</div>}
+              {memoryNotice && (
+                <div className="hint settings-reset-notice">
+                  <Check size={13} /> {memoryNotice}
+                </div>
+              )}
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Memory</h3>
+                    <p>
+                      The master switch. When off, nothing is appended to a request, the agent stops searching memory,
+                      and <code>memory_search</code> disappears from its tool list.
+                    </p>
+                  </div>
+                  <span className={`badge ${memoryEnabled ? "ok" : "warn"}`}>{memoryEnabled ? "on" : "off"}</span>
+                </div>
+                <div className="settings-card-body">
+                  <label className="context-toggle">
+                    <input
+                      type="checkbox"
+                      checked={memoryEnabled}
+                      onChange={(event) => void saveMemory({ memory_enabled: event.target.checked })}
+                      disabled={memoryBusy}
+                    />
+                    <span>
+                      <strong>Send memory with the first request</strong>
+                      <span>
+                        MEMORY.md, USER.md, SOUL.md, TEMP-MEMORY.md and every custom file marked for the first request
+                        are appended once, to the first user message of a chat.
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              </section>
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Sub-agents</h3>
+                    <p>
+                      Sub-agents run isolated conversations. Share memory with them so they start with the same project
+                      context and can search it.
+                    </p>
+                  </div>
+                </div>
+                <div className="settings-card-body">
+                  <label className="context-toggle">
+                    <input
+                      type="checkbox"
+                      checked={memorySubagents}
+                      onChange={(event) => void saveMemory({ memory_subagents: event.target.checked })}
+                      disabled={memoryBusy || !memoryEnabled}
+                    />
+                    <span>
+                      <strong>Send memory to sub-agents</strong>
+                      <span>
+                        Adds the first-request files to each sub-agent run and grants <code>memory_search</code>.
+                        {!memoryEnabled ? " Turn memory on first." : ""}
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              </section>
+
+              <section className="settings-card">
+                <div className="settings-card-head">
+                  <div>
+                    <h3>Files</h3>
+                    <p>Mistgram creates these on first boot. The agent edits them with normal file tools.</p>
+                  </div>
+                </div>
+                <div className="settings-card-body">
+                  <dl className="settings-meta">
+                    <div>
+                      <dt>MEMORY.md</dt>
+                      <dd>Durable project facts, decisions, environment notes, lessons and open loops.</dd>
+                    </div>
+                    <div>
+                      <dt>USER.md</dt>
+                      <dd>Stable user profile, preferences, communication style and working agreements.</dd>
+                    </div>
+                    <div>
+                      <dt>SOUL.md</dt>
+                      <dd>Stable agent identity and operating principles.</dd>
+                    </div>
+                    <div>
+                      <dt>TEMP-MEMORY.md</dt>
+                      <dd>Short-lived notes for work in progress; the agent prunes completed or stale items.</dd>
+                    </div>
+                    <div>
+                      <dt>memory.json</dt>
+                      <dd>Registry with the absolute path, description and first-request flag of every file.</dd>
+                    </div>
+                  </dl>
+                  <div className="hint">
+                    Manage files, write content and toggle which ones are sent from the Memory page.
+                  </div>
+                </div>
+              </section>
             </>
           )}
 

@@ -55,6 +55,8 @@ const { ensureSlidesStore } = await import("../slides/index.ts");
 const { ensureDesignsStore } = await import("../designs/index.ts");
 const { ensureSubAgentStore } = await import("../subagents/store.ts");
 const { ensureAttachedFilesStore } = await import("../attachments/index.ts");
+const { ensureMemoryStore } = await import("../memory/index.ts");
+const { ensureKnowledgeStore } = await import("../knowledge/index.ts");
 const { ensureConnectorsStore } = await import("../composio/store.ts");
 const { ensureSettings: ensureMcpSettings } = await import("../mcp/store.ts");
 const { refreshConnectedToolkits } = await import("../composio/tools.ts");
@@ -74,6 +76,8 @@ await Promise.all([
   ensureSubAgentStore(),
   ensureCustomAgentStore(),
   ensureAttachedFilesStore(),
+  ensureMemoryStore(),
+  ensureKnowledgeStore(),
   ensureConnectorsStore(),
   ensureMcpSettings(),
 ]);

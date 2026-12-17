@@ -4,6 +4,7 @@ import { getSubAgent, readSubAgentPrompt, subAgentOutputPath } from "./store.ts"
 import { allowedToolNames } from "./tools.ts";
 import { subAgentToolkitSlugs } from "../composio/catalog.ts";
 import { mcpSubAgentServerIds } from "../mcp/manager.ts";
+import { loadMemorySettings } from "../memory/index.ts";
 import type { SubAgentCallResult, SubAgentRuntime } from "./types.ts";
 
 export interface SubAgentRuntimeOptions {
@@ -63,6 +64,9 @@ export function createSubAgentRuntime(opts: SubAgentRuntimeOptions): SubAgentRun
         : "";
       const connectorToolkits = await subAgentToolkitSlugs().catch(() => []);
       const mcpServers = [...(await mcpSubAgentServerIds().catch(() => new Set<string>()))];
+      const memorySettings = await loadMemorySettings().catch(() => ({ enabled: true, subagents: false }));
+      // Sub-agents see memory only when the user enabled it for them.
+      const memory = memorySettings.enabled && memorySettings.subagents;
 
       const results: SubAgentCallResult[] = [];
       const waiting: Promise<SubAgentCallResult>[] = [];
@@ -92,6 +96,7 @@ export function createSubAgentRuntime(opts: SubAgentRuntimeOptions): SubAgentRun
           allowedTools: allowedToolNames(agent.tools, opts.model.vision),
           connectorToolkits,
           mcpServers,
+          memory,
         };
 
         if (!wait_for_output) {

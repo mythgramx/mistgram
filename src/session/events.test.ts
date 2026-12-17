@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { materialize, type StoredEvent } from "./events.ts";
+import { eventsToConversation, materialize, memoryContextFor, type StoredEvent } from "./events.ts";
 
 function events(rows: [string, unknown][]): StoredEvent[] {
   return rows.map(([type, data], index) => ({
@@ -94,4 +94,44 @@ test("mcp_connect for an unknown tool call is ignored", () => {
   const call = messages.flatMap((message) => message.toolCalls ?? [])[0];
   assert.ok(call);
   assert.equal(call.mcp, undefined);
+});
+
+test("memory_context stays out of the transcript but returns in the model conversation", () => {
+  const rows = events([
+    ["memory_context", { messageId: "u1", text: "[Persistent memory]\n## MEMORY.md\nstack: node" }],
+    ["user_message", { messageId: "u1", text: "what is the stack?" }],
+    ["message_start", { messageId: "a1", role: "assistant" }],
+    ["text_delta", { messageId: "a1", text: "Node." }],
+  ]);
+
+  const messages = materialize(rows);
+  assert.deepEqual(
+    messages.map((message) => message.role),
+    ["user", "assistant"],
+  );
+  assert.equal(messages[0].text, "what is the stack?");
+
+  const conversation = eventsToConversation(rows);
+  assert.equal(conversation.length, 2);
+  assert.equal(conversation[0].role, "user");
+  assert.match(String(conversation[0].content), /what is the stack\?/);
+  assert.match(String(conversation[0].content), /## MEMORY\.md/);
+});
+
+test("memory_context is only attached to the message it was recorded for", () => {
+  const rows = events([
+    ["memory_context", { messageId: "u1", text: "[Persistent memory]\nfirst" }],
+    ["user_message", { messageId: "u1", text: "one" }],
+    ["message_start", { messageId: "a1", role: "assistant" }],
+    ["text_delta", { messageId: "a1", text: "ok" }],
+    ["message_end", { messageId: "a1" }],
+    ["user_message", { messageId: "u2", text: "two" }],
+  ]);
+
+  const conversation = eventsToConversation(rows);
+  const users = conversation.filter((message) => message.role === "user");
+  assert.equal(users.length, 2);
+  assert.match(String(users[0].content), /\[Persistent memory\]/);
+  assert.equal(String(users[1].content).includes("[Persistent memory]"), false);
+  assert.equal(memoryContextFor(rows, "u2"), "");
 });

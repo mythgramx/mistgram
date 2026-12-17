@@ -27,9 +27,13 @@ import { browserRouter } from "./routes/browser.ts";
 import { connectorsRouter } from "./routes/connectors.ts";
 import { mcpRouter } from "./routes/mcp.ts";
 import { acpRouter } from "./routes/acp.ts";
+import { memoryRouter } from "./routes/memory.ts";
+import { knowledgeRouter } from "./routes/knowledge.ts";
 import { syncAcpConfig } from "../acp/store.ts";
 import { handleTerminalSocket } from "./terminal.ts";
 import { ensureSkillsStore } from "../skills/index.ts";
+import { ensureMemoryStore } from "../memory/index.ts";
+import { ensureKnowledgeStore } from "../knowledge/index.ts";
 import { ensureArtifactsStore } from "../artifacts/index.ts";
 import { ensureAttachedFilesStore } from "../attachments/index.ts";
 import { ensureSlidesStore } from "../slides/index.ts";
@@ -92,6 +96,8 @@ async function main() {
   const subAgents = await ensureSubAgentStore();
   await ensureCustomAgentStore();
   const info = await db.init();
+  await ensureMemoryStore();
+  await ensureKnowledgeStore();
   await ensureConnectorsStore();
   await ensureMcpSettings();
   await manager.init();
@@ -161,6 +167,8 @@ async function main() {
   app.use("/api/connectors", connectorsRouter);
   app.use("/api/mcp", mcpRouter);
   app.use("/api/acp", acpRouter);
+  app.use("/api/memory", memoryRouter);
+  app.use("/api/knowledge", knowledgeRouter);
 
   const webuiDist = join(datadir.root, "webui", "dist");
   if (existsSync(join(webuiDist, "index.html"))) {
