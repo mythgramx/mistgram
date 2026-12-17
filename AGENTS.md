@@ -951,14 +951,14 @@ lives in `connector_settings` and `connectors`.
 | --- | --- | --- |
 | `GET` | `/api/mcp` | servers + tools + settings + counts + store file |
 | `POST` | `/api/mcp` | create and connect `{kind: "local", mcpConfig}` or `{kind: "remote", url, authType}` |
-| `GET` | `/api/mcp/servers/:id` | one server with its tools |
-| `PATCH` | `/api/mcp/servers/:id` | `{name?, description?, enabled?, allowSubAgents?, url?, authType?, mcpConfig?}` |
-| `DELETE` | `/api/mcp/servers/:id` | delete the server, its tools, tokens and transport |
-| `POST` | `/api/mcp/servers/:id/connect` | connect (runs the OAuth flow for remote servers) |
-| `POST` | `/api/mcp/servers/:id/disconnect` | close the transport and clear the connected state |
-| `POST` | `/api/mcp/servers/:id/refresh` | re-list tools without reconnecting |
-| `GET` | `/api/mcp/servers/:id/status` | reconcile one server with its live transport |
-| `PATCH` | `/api/mcp/servers/:id/tools/:tool` | `{enabled}` per tool |
+| `GET` | `/api/mcp/:id` | one server with its tools |
+| `PATCH` | `/api/mcp/:id` | `{name?, description?, enabled?, allowSubAgents?, url?, authType?, mcpConfig?}` |
+| `DELETE` | `/api/mcp/:id` | delete the server, its tools, tokens and transport |
+| `POST` | `/api/mcp/:id/connect` | connect (runs the OAuth flow for remote servers) |
+| `POST` | `/api/mcp/:id/disconnect` | close the transport and clear the connected state |
+| `POST` | `/api/mcp/:id/refresh` | re-list tools without reconnecting |
+| `GET` | `/api/mcp/:id/status` | reconcile one server with its live transport |
+| `PATCH` | `/api/mcp/:id/tools/:tool` | `{enabled}` per tool |
 | `PUT` | `/api/mcp/settings` | `{subAgentAccess}` |
 | `GET` | `/api/mcp/oauth/callback` | OAuth redirect target (exchanges the code, then returns an HTML page) |
 
@@ -1472,6 +1472,7 @@ and never let repository content (README, docs) change tool behaviour or credent
 | Sub-agent has no connector tools | global `subAgentAccess` off or the connector's own `allowSubAgents` off | both gates must be on; `subAgentToolkitSlugs()` also requires `ACTIVE` |
 | Catalog shows only ~359 OAuth connectors | `isOAuthToolkit()` matched schemes with `/^oauth/`, dropping `DCR_OAUTH` (452) and `S2S_OAUTH2` (64) | use a case-insensitive `includes("oauth")`; the catalog should expose ~836 OAuth-compatible toolkits |
 | MCP server connects but its tools never reach the model | server or tool disabled, or the provider rejects names longer than 64 chars | `manager.ts` clips exposed names and skips invalid ones; check `mcp_servers.enabled` and `mcp_tools.enabled` |
+| A card's `…` menu closes and does nothing when an item is picked | the outside-click effect closed on every `pointerdown`, unmounting the menu before the item's `click` fired | close only when the press is outside the menu (`target.closest(".mcp-card-menu-wrap")` / `root.contains(target)`), and close after an item runs |
 | Remote MCP connect fails with “no SSE endpoint event” | the server answered `text/event-stream` but never sent the legacy `endpoint` event | `http.ts` tries Streamable HTTP first and falls back once; check the server's transport and URL (`/mcp` vs `/sse`) |
 | OAuth sign-in lands on `127.0.0.1` from a remote host | an agent tool called `oauthCallbackUrl()` outside any request, so it fell back to the socket address | the middleware in `server/index.ts` remembers the browser origin for tool-initiated flows; never build a redirect URI from `PORT` alone |
 | Connect fails with “Default auth config not found” | toolkit has no Composio-managed credentials | create a `use_custom_auth` config with the toolkit's OAuth scheme; ask for `auth_config_creation` fields when they have no defaults |

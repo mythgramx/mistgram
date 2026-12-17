@@ -177,9 +177,22 @@ export function McpPage() {
 
   useEffect(() => {
     if (!menuId) return;
-    const onPointer = () => setMenuId(null);
+    // Only a press outside the card menu closes it. Closing on every pointerdown removed the
+    // menu before its own click fired, so a touch (or a mouse press) on an item did nothing.
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest(".mcp-card-menu-wrap")) return;
+      setMenuId(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuId(null);
+    };
     window.addEventListener("pointerdown", onPointer);
-    return () => window.removeEventListener("pointerdown", onPointer);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [menuId]);
 
   // Poll servers that are waiting on a browser authorization.
@@ -529,7 +542,7 @@ export function McpPage() {
                           <Ellipsis size={16} />
                         </button>
                         {open && (
-                          <div className="mcp-menu" role="menu">
+                          <div className="mcp-menu" role="menu" onClick={() => setMenuId(null)}>
                             <button role="menuitem" onClick={() => setDetailId(server.id)}>
                               <Settings2 size={14} /> Manage
                             </button>

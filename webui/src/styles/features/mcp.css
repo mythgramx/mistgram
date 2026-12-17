@@ -425,6 +425,17 @@ img.mcp-logo {
   opacity: 0.45;
 }
 
+@media (pointer: coarse) {
+  .mcp-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .mcp-menu button {
+    height: 40px;
+  }
+}
+
 .mcp-menu button.danger {
   color: #f0857d;
 }
