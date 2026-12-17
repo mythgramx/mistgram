@@ -45,6 +45,10 @@ import { connectLocalMcpServerTool } from "./connect_local_mcp_server/tool.ts";
 import { connectRemoteMcpTool } from "./connect_remote_mcp/tool.ts";
 import { memorySearchTool } from "./memory_search/tool.ts";
 import { knowledgeSearchTool } from "./knowledge_search/tool.ts";
+import { delegateTaskOrSendMessageTool } from "./delegate_task_or_send_message/tool.ts";
+import { getTeamMembersStatusTool } from "./get_team_members_status/tool.ts";
+import { listAgentTeamMembersTool } from "./list_agent_team_members/tool.ts";
+import { TEAM_TOOL_NAMES } from "../teams/types.ts";
 import {
   composioToolSpecs,
   executeRegisteredComposioTool,
@@ -97,6 +101,9 @@ export const ALL_TOOLS: ToolDef[] = [
   connectRemoteMcpTool,
   memorySearchTool,
   knowledgeSearchTool,
+  delegateTaskOrSendMessageTool,
+  getTeamMembersStatusTool,
+  listAgentTeamMembersTool,
 ] as ToolDef[];
 
 const byName = new Map(ALL_TOOLS.map((t) => [t.name, t]));
@@ -115,6 +122,8 @@ export function zodToJsonSchema(schema: z.ZodType): Record<string, unknown> {
 export interface ToolSpecFeatures {
   /** When false, `memory_search` is not offered (memory turned off in settings). */
   memory?: boolean;
+  /** When false, the three multi-agent coordination tools are not offered. */
+  team?: boolean;
 }
 
 export function toolSpecs(
@@ -127,6 +136,7 @@ export function toolSpecs(
   const allow = allowed ? new Set(allowed) : null;
   const base = ALL_TOOLS.filter((t) => (t.name === "read_image" ? model.vision !== false : true))
     .filter((t) => (t.name === "memory_search" ? features?.memory !== false : true))
+    .filter((t) => (TEAM_TOOL_NAMES.has(t.name) ? features?.team === true : true))
     .filter((t) => !allow || allow.has(t.name))
     .map((t) => ({
       type: "function" as const,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Files, History, Maximize2, PanelRight, UserRound, Brain } from "lucide-react";
+import { Files, History, Maximize2, PanelRight, UserRound, Brain, Users } from "lucide-react";
 import { api } from "../lib/api.ts";
 import { connectGlobal } from "../lib/ws.ts";
 import { SessionStream } from "../lib/stream.ts";
@@ -10,7 +10,15 @@ import { NEW_ISSUE_URL } from "../lib/links.ts";
 import { downloadChatJson, downloadHtml, downloadMarkdown, printConversation } from "../lib/exportChat.ts";
 import { sessionAssetIds, sessionEmbeddedUrls } from "../lib/sessionAssets.ts";
 import { onOpenSubAgentRequest } from "../lib/subAgentBus.ts";
-import type { Attachment, ContextRunSummary, SettingsResponse, SubAgentRunSummary, MemoryAgentStatus } from "../lib/types.ts";
+import type {
+  Attachment,
+  ContextRunSummary,
+  SettingsResponse,
+  SubAgentRunSummary,
+  MemoryAgentStatus,
+  TeamAgentStatus,
+  TeamChatView,
+} from "../lib/types.ts";
 import { ChatActionsMenu } from "../components/ChatActionsMenu.tsx";
 import { ChatDetailsDialog } from "../components/ChatDetailsDialog.tsx";
 import { ClearConversationDialog } from "../components/ClearConversationDialog.tsx";
@@ -23,6 +31,7 @@ import { SearchDialog } from "../components/SearchDialog.tsx";
 import { ChatSidePanel, type PanelTab } from "../components/ChatSidePanel.tsx";
 import { ContextRunsDialog } from "../components/ContextRunsDialog.tsx";
 import { MemoryAgentDialog } from "../components/MemoryAgentDialog.tsx";
+import { TeamAgentRail } from "../components/TeamAgentRail.tsx";
 
 interface Props {
   id: string;
@@ -61,49 +70,112 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
   const [contextOpen, setContextOpen] = useState(false);
   const [memoryAgent, setMemoryAgent] = useState<MemoryAgentStatus | null>(null);
   const [memoryAgentOpen, setMemoryAgentOpen] = useState(false);
+  const [teamView, setTeamView] = useState<TeamChatView | null>(null);
+  const [teamTitle, setTeamTitle] = useState("");
+  const [teamChecked, setTeamChecked] = useState(false);
+  const [activeAgent, setActiveAgent] = useState<string | null>(null);
+  const [agentStatuses, setAgentStatuses] = useState<Record<string, TeamAgentStatus>>({});
+
+  const isTeamChat = Boolean(teamView);
+  const activeAgentChatId = activeAgent;
+  const activeSessionId = isTeamChat ? activeAgentChatId ?? id : id;
+  const activeAgentSummary = teamView?.agents.find((agent) => agent.chatAgentId === activeAgentChatId) ?? null;
+
+  const refreshTeam = useCallback(() => {
+    if (!id) return;
+    api
+      .teamChat(id)
+      .then((view) => {
+        setTeamView(view);
+        setTeamTitle(view.session.title);
+        setAgentStatuses((previous) => ({
+          ...previous,
+          ...Object.fromEntries(view.agents.map((agent) => [agent.agentId, agent.status])),
+        }));
+      })
+      .catch(() => {});
+  }, [id]);
 
   const refreshSubAgentRuns = useCallback(() => {
-    if (!id) return;
+    if (!activeSessionId) return;
     api
-      .subAgentRuns(id)
+      .subAgentRuns(activeSessionId)
       .then((res) => setSubAgentRuns(res.runs))
       .catch(() => {});
-  }, [id]);
+  }, [activeSessionId]);
 
   const refreshContextRuns = useCallback(() => {
-    if (!id) return;
+    if (!activeSessionId) return;
     api
-      .contextRuns(id)
+      .contextRuns(activeSessionId)
       .then((res) => setContextRuns(res.runs))
       .catch(() => {});
-  }, [id]);
+  }, [activeSessionId]);
 
   const refreshMemoryAgent = useCallback(() => {
-    if (!id) return;
+    if (!activeSessionId) return;
     api
-      .memoryAgentStatus(id)
+      .memoryAgentStatus(activeSessionId)
       .then(setMemoryAgent)
       .catch(() => {});
-  }, [id]);
+  }, [activeSessionId]);
 
   useEffect(() => {
-    if (!id) return;
+    if (!activeSessionId) return;
     refreshSubAgentRuns();
     refreshContextRuns();
     refreshMemoryAgent();
     return connectGlobal((event) => {
-      if (event.type === "subagent_run" && event.sessionId === id) refreshSubAgentRuns();
-      if (event.type === "context_run" && event.sessionId === id) refreshContextRuns();
-      if (event.type === "memory_run" && event.sessionId === id) refreshMemoryAgent();
+      if (event.type === "subagent_run" && event.sessionId === activeSessionId) refreshSubAgentRuns();
+      if (event.type === "context_run" && event.sessionId === activeSessionId) refreshContextRuns();
+      if (event.type === "memory_run" && event.sessionId === activeSessionId) refreshMemoryAgent();
     });
-  }, [id, refreshSubAgentRuns, refreshContextRuns, refreshMemoryAgent]);
+  }, [activeSessionId, refreshSubAgentRuns, refreshContextRuns, refreshMemoryAgent]);
 
+  // A team chat and a normal chat share this page. Ask the team endpoint first: a 404 means this
+  // is an ordinary session, so the normal stream opens unchanged.
   useEffect(() => {
     if (!id) return;
-    const stream = new SessionStream();
+    let cancelled = false;
+    setTeamView(null);
+    setTeamChecked(false);
+    setActiveAgent(null);
+    setAgentStatuses({});
+    api
+      .teamChat(id)
+      .then((view) => {
+        if (cancelled) return;
+        setTeamView(view);
+        setTeamTitle(view.session.title);
+        const leader = view.agents.find((agent) => agent.role === "leader") ?? view.agents[0] ?? null;
+        setActiveAgent(leader?.chatAgentId ?? null);
+        setAgentStatuses(Object.fromEntries(view.agents.map((agent) => [agent.agentId, agent.status])));
+      })
+      .catch(() => {
+        if (!cancelled) setTeamView(null);
+      })
+      .finally(() => {
+        if (!cancelled) setTeamChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  useEffect(() => {
+    if (!id || !teamChecked) return;
+    const teamChatId = teamView?.chat.id ?? null;
+    const agentChatId = activeAgent;
+    const teamMode = Boolean(teamChatId && agentChatId);
+    const stream = teamMode
+      ? new SessionStream({
+          load: (chatAgentId: string) => api.teamAgentSnapshot(teamChatId!, chatAgentId),
+          eventsBase: `/api/teams/chats/${teamChatId}/agents`,
+        })
+      : new SessionStream();
     streamRef.current = stream;
     const unsubscribe = stream.subscribe(bump);
-    void stream.open(id);
+    void stream.open(teamMode ? agentChatId! : id);
     refreshSessions();
     return () => {
       unsubscribe();
@@ -111,10 +183,26 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
       streamRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, teamChecked, teamView?.chat.id, activeAgent]);
+
+  // Live agent statuses and the chat title arrive on the global socket.
+  useEffect(() => {
+    if (!id) return;
+    return connectGlobal((event) => {
+      if (event.sessionId !== id) return;
+      if (event.type === "title" && event.title) setTeamTitle(event.title);
+      if (event.type === "team_chat" && event.agentId && event.status) {
+        setAgentStatuses((previous) => ({
+          ...previous,
+          [event.agentId!]: event.status as TeamAgentStatus,
+        }));
+        if (event.status !== "running") refreshTeam();
+      }
+    });
+  }, [id, refreshTeam]);
 
   const stream = streamRef.current;
-  const title = stream?.title || "New chat";
+  const title = isTeamChat ? teamTitle || stream?.title || "New chat" : stream?.title || "New chat";
   const focusMessageId = (location.state as { focusMessageId?: string } | null)?.focusMessageId ?? null;
   const focusAttachedId = (location.state as { focusAttached?: string } | null)?.focusAttached ?? null;
 
@@ -182,7 +270,19 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
     if (!id) return;
     setError(null);
     try {
-      await api.sendMessage(id, value, attachments);
+      if (isTeamChat) {
+        if (!activeAgentChatId) {
+          setError("Choose a team agent first.");
+          return;
+        }
+        const res = await api.teamSendMessage(id, activeAgentChatId, value, attachments);
+        if (res.delivered === "notified") {
+          setError("That agent is working — your message will be appended with its next tool results.");
+        }
+        refreshTeam();
+      } else {
+        await api.sendMessage(id, value, attachments);
+      }
       setText("");
       clearDraft(draftKey);
       refreshSessions();
@@ -195,14 +295,19 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
   const sendFromGeneratedUi = (value: string) => {
     if (!id) return;
     setError(null);
-    void api
-      .sendMessage(id, value, [])
-      .then(() => refreshSessions())
-      .catch((err) => setError((err as Error).message));
+    const request = isTeamChat && activeAgentChatId
+      ? api.teamSendMessage(id, activeAgentChatId, value, [])
+      : api.sendMessage(id, value, []);
+    void request.then(() => refreshSessions()).catch((err) => setError((err as Error).message));
   };
 
   const abort = async () => {
     if (!id) return;
+    if (isTeamChat && activeAgentChatId) {
+      await api.teamAbort(id, activeAgentChatId);
+      refreshTeam();
+      return;
+    }
     await api.abort(id);
   };
 
@@ -217,7 +322,7 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
   };
 
   const retry = async () => {
-    if (!id) return;
+    if (!id || isTeamChat) return;
     setError(null);
     try {
       await api.retry(id);
@@ -302,6 +407,15 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
 
   const changeWorkspace = async (path: string) => {
     if (!id) return;
+    if (isTeamChat) {
+      const view = await api.updateTeamChatSettings(id, { workspace: path });
+      setTeamView(view);
+      await api.setDefaultWorkspace(path).catch(() => null);
+      refreshSettings();
+      await streamRef.current?.open(activeSessionId);
+      bump();
+      return;
+    }
     const res = await api.setWorkspace(id, path);
     await api.setDefaultWorkspace(path).catch(() => null);
     streamRef.current?.applySession(res.session);
@@ -314,6 +428,16 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
     setError(null);
     try {
       await api.saveSettings({ default_provider: providerId, default_model: modelId });
+      if (isTeamChat) {
+        const models = await api.models(providerId).catch(() => null);
+        const contextWindow = models?.models.find((model) => model.id === modelId)?.contextWindow ?? null;
+        const view = await api.updateTeamChatSettings(id, { providerId, modelId, contextWindow });
+        setTeamView(view);
+        refreshSettings();
+        await streamRef.current?.open(activeSessionId);
+        bump();
+        return;
+      }
       const res = await api.setSessionModel(id, providerId, modelId);
       streamRef.current?.applySession(res.session);
       refreshSettings();
@@ -417,6 +541,12 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
     setClearBusy(true);
     setClearError(null);
     try {
+      if (isTeamChat && activeAgentChatId) {
+        await api.teamClear(id, activeAgentChatId);
+        setClearOpen(false);
+        await streamRef.current?.open(activeAgentChatId);
+        return;
+      }
       await api.clear(id, { all, turnIds });
       setClearOpen(false);
       refreshSessions();
@@ -457,12 +587,27 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
   return (
     <div className="main">
       <div className="chat-shell">
+        {isTeamChat && teamView && (
+          <TeamAgentRail
+            view={teamView}
+            activeAgentId={activeAgentChatId}
+            statuses={agentStatuses}
+            onSelect={(chatAgentId) => setActiveAgent(chatAgentId)}
+          />
+        )}
         <div className="chat-column">
           <div className={`topbar${embedded ? " embedded" : ""}`}>
         <div className="topbar-title" title={title}>
           {title || "New chat"}
         </div>
-        {stream?.customAgent && (
+        {isTeamChat && teamView && (
+          <span className="agent-badge team-badge" title={`Multi-agent team: ${teamView.team.name}`}>
+            <Users size={12} />
+            {teamView.team.name}
+            {activeAgentSummary && <span className="team-badge-agent">· {activeAgentSummary.name}</span>}
+          </span>
+        )}
+        {!isTeamChat && stream?.customAgent && (
           <span className="agent-badge" title={`Custom agent: ${stream.customAgent}`}>
             <UserRound size={12} />
             {stream.customAgent}
@@ -523,7 +668,7 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
                 </span>
               ) : null}
             </button>
-            {!embedded && (
+            {!embedded && !isTeamChat && (
               <button
                 className={`icon-btn memory-agent-btn${memoryAgentOpen ? " active" : ""}`}
                 onClick={() => {
@@ -583,6 +728,7 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
                 setClearOpen(true);
               }}
               onCopyLink={copyLink}
+              teamMode={isTeamChat}
               onDelete={() => {
                 setDeleteError(null);
                 setDeleteOpen(true);
@@ -597,9 +743,9 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
         streamingId={streamingId}
         busy={Boolean(busy)}
         loading={stream?.loading ?? true}
-        sessionId={id}
+        sessionId={activeSessionId}
         focusMessageId={focusMessageId}
-        onRetry={() => void retry()}
+        onRetry={isTeamChat ? undefined : () => void retry()}
         onOpenSlides={openSlides}
         onOpenDesigns={openDesign}
         onOpenArtifacts={openArtifact}
@@ -631,8 +777,12 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
             modelId={modelId}
             onModelSelect={(nextProviderId, nextModelId) => void changeModel(nextProviderId, nextModelId)}
             onOpenSettings={onOpenSettings}
-            uploadSession={id}
-            placeholder="Reply, steer, or give the agent a new task…"
+            uploadSession={activeSessionId}
+            placeholder={
+              isTeamChat
+                ? `Message ${activeAgentSummary?.name ?? "a team agent"}…`
+                : "Reply, steer, or give the agent a new task…"
+            }
           />
           {error && <div className="hint" style={{ paddingTop: 6 }}>{error}</div>}
         </div>
@@ -647,7 +797,7 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
               setPanelOpen(true);
             }}
             onToggle={() => setPanelOpen((value) => !value)}
-            sessionId={id}
+            sessionId={activeSessionId}
             workspace={stream?.workspace ?? settings?.settings.default_workspace ?? ""}
             slideFocus={panelSlideFocus}
             designFocus={panelDesignFocus}
@@ -687,7 +837,8 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
       {!embedded && (
         <ClearConversationDialog
           open={clearOpen}
-          messages={messages}
+          single={isTeamChat}
+          messages={isTeamChat ? [] : messages}
           busy={clearBusy}
           error={clearError}
           onClose={() => setClearOpen(false)}

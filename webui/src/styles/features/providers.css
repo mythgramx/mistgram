@@ -211,6 +211,26 @@
   color: var(--faint);
 }
 
+/* Only bare textareas: class-based ones (.skill-textarea, .mcp-config-input, …) own their look. */
+.field textarea:not([class]) {
+  width: 100%;
+  min-height: 96px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  outline: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--fg);
+  resize: vertical;
+  transition: border-color 0.15s;
+}
+
+.field textarea:not([class])::placeholder {
+  color: var(--faint);
+}
+
 .row {
   display: flex;
   gap: 10px;

@@ -86,6 +86,14 @@ export type AgentEvent =
   | { type: "status"; status: SessionStatus }
   | { type: "memory_context"; messageId: string; text: string }
   | { type: "user_message"; messageId: string; text: string; attachments?: Attachment[] }
+  | {
+      /** A message another agent of the same multi-agent team sent into this conversation. */
+      type: "team_message";
+      messageId: string;
+      fromAgentId: string;
+      fromName: string;
+      text: string;
+    }
   | { type: "message_start"; messageId: string; role: "assistant" }
   | { type: "text_delta"; messageId: string; text: string }
   | { type: "reasoning_delta"; messageId: string; text: string }
@@ -264,6 +272,9 @@ export interface MessageView {
   endedAt?: number;
   attachments?: Attachment[];
   toolCalls?: ToolCallView[];
+  /** Set on a user-role message that another team agent sent. */
+  fromAgentId?: string;
+  fromName?: string;
   error?: string;
   /** Hidden after a retry; kept in the event log so the transcript stays append-only. */
   superseded?: boolean;
@@ -302,6 +313,14 @@ export function eventsToConversation(events: { seq: number; type: string; data: 
         conversation.push({
           role: "user",
           content: `${payload.text ?? ""}${pendingInjected ? `\n\n${pendingInjected}` : ""}`,
+        });
+        pendingInjected = "";
+        break;
+      case "team_message":
+        flushAssistant();
+        conversation.push({
+          role: "user",
+          content: `[Message from ${payload.fromName ?? "teammate"}]\n${payload.text ?? ""}`,
         });
         pendingInjected = "";
         break;
@@ -396,6 +415,20 @@ export function materialize(events: { seq: number; type: string; data: string; t
           done: true,
           createdAt: ev.ts,
           attachments: payload.attachments ?? [],
+        };
+        messages.push(msg);
+        byId.set(msg.id, msg);
+        break;
+      }
+      case "team_message": {
+        const msg: MessageView = {
+          id: payload.messageId,
+          role: "user",
+          text: payload.text ?? "",
+          done: true,
+          createdAt: ev.ts,
+          fromAgentId: payload.fromAgentId,
+          fromName: payload.fromName,
         };
         messages.push(msg);
         byId.set(msg.id, msg);

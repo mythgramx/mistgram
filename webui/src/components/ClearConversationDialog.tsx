@@ -9,6 +9,8 @@ interface Props {
   error: string | null;
   onClose: () => void;
   onClear: (all: boolean, turnIds: string[]) => void;
+  /** Team chats keep one conversation per agent, so only a full clear is offered. */
+  single?: boolean;
 }
 
 interface ClearTurn {
@@ -22,7 +24,7 @@ function preview(value: string, max = 130): string {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
-export function ClearConversationDialog({ open, messages, busy, error, onClose, onClear }: Props) {
+export function ClearConversationDialog({ open, messages, busy, error, onClose, onClear, single = false }: Props) {
   const turns = useMemo(() => {
     const out: ClearTurn[] = [];
     for (const message of messages) {
@@ -80,7 +82,9 @@ export function ClearConversationDialog({ open, messages, busy, error, onClose, 
           </button>
         </div>
 
-        {turns.length === 0 ? (
+        {single ? (
+          <div className="clear-empty">Clears every message in this agent's conversation. This cannot be undone.</div>
+        ) : turns.length === 0 ? (
           <div className="clear-empty">This chat has no messages to clear.</div>
         ) : (
           <div className="clear-list">
@@ -113,13 +117,15 @@ export function ClearConversationDialog({ open, messages, busy, error, onClose, 
           <button className="btn" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button
-            className="btn"
-            onClick={() => onClear(false, [...selected])}
-            disabled={busy || selected.size === 0}
-          >
-            <Eraser size={15} /> Clear selected ({selected.size})
-          </button>
+          {!single && (
+            <button
+              className="btn"
+              onClick={() => onClear(false, [...selected])}
+              disabled={busy || selected.size === 0}
+            >
+              <Eraser size={15} /> Clear selected ({selected.size})
+            </button>
+          )}
           <button
             className={`btn danger${confirmAll ? " confirming" : ""}`}
             onClick={() => {
@@ -129,7 +135,7 @@ export function ClearConversationDialog({ open, messages, busy, error, onClose, 
               }
               onClear(true, []);
             }}
-            disabled={busy || turns.length === 0}
+            disabled={busy || (!single && turns.length === 0)}
           >
             <Trash2 size={15} /> {confirmAll ? "Click again to confirm" : "Clear entire chat"}
           </button>

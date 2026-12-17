@@ -29,6 +29,7 @@ import { mcpRouter } from "./routes/mcp.ts";
 import { acpRouter } from "./routes/acp.ts";
 import { memoryRouter } from "./routes/memory.ts";
 import { knowledgeRouter } from "./routes/knowledge.ts";
+import { teamsRouter } from "./routes/teams.ts";
 import { syncAcpConfig } from "../acp/store.ts";
 import { handleTerminalSocket } from "./terminal.ts";
 import { ensureSkillsStore } from "../skills/index.ts";
@@ -48,6 +49,7 @@ import { refreshConnectedToolkits } from "../composio/tools.ts";
 import { subAgentManager } from "../subagents/manager.ts";
 import { contextRunManager } from "../context/compact/manager.ts";
 import { memoryAgentManager } from "../memory/agent/manager.ts";
+import { teamChatManager } from "../teams/manager.ts";
 import { createLogger } from "../util/logger.ts";
 import { terminals } from "../terminal/index.ts";
 
@@ -105,6 +107,7 @@ async function main() {
   await subAgentManager.init();
   await contextRunManager.init();
   await memoryAgentManager.init();
+  await teamChatManager.init();
   await refreshConnectedToolkits().catch((err) => log.warn(`connector tools not loaded: ${(err as Error).message}`));
   void refreshMcpConnections().catch((err) => log.warn(`MCP servers not connected: ${(err as Error).message}`));
 
@@ -171,6 +174,7 @@ async function main() {
   app.use("/api/acp", acpRouter);
   app.use("/api/memory", memoryRouter);
   app.use("/api/knowledge", knowledgeRouter);
+  app.use("/api/teams", teamsRouter);
 
   const webuiDist = join(datadir.root, "webui", "dist");
   if (existsSync(join(webuiDist, "index.html"))) {
@@ -259,6 +263,7 @@ async function main() {
       await subAgentManager.shutdown();
       await contextRunManager.shutdown();
       await memoryAgentManager.shutdown();
+      await teamChatManager.shutdown();
       await db.close();
     } catch (err) {
       log.error(`shutdown error: ${(err as Error).message}`);

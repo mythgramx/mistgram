@@ -39,6 +39,8 @@ interface Props {
   onClear: () => void;
   onCopyLink: () => Promise<boolean>;
   onDelete: () => void;
+  /** Multi-agent chats have no fork/JSON export and no side-by-side pane. */
+  teamMode?: boolean;
 }
 
 /** Vertical three-dot menu in the chat header. */
@@ -60,6 +62,7 @@ export function ChatActionsMenu({
   onClear,
   onCopyLink,
   onDelete,
+  teamMode = false,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -210,15 +213,17 @@ export function ChatActionsMenu({
             {archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}{" "}
             {archived ? "Unarchive chat" : "Archive chat"}
           </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="chat-actions-item"
-            disabled={disabled}
-            onClick={() => void run(onFork)}
-          >
-            <GitFork size={16} /> Fork chat
-          </button>
+          {!teamMode && (
+            <button
+              type="button"
+              role="menuitem"
+              className="chat-actions-item"
+              disabled={disabled}
+              onClick={() => void run(onFork)}
+            >
+              <GitFork size={16} /> Fork chat
+            </button>
+          )}
 
           <div className="chat-actions-sep" />
 
@@ -228,18 +233,22 @@ export function ChatActionsMenu({
           <button type="button" role="menuitem" className="chat-actions-item" onClick={() => act(onExport)}>
             <FileDown size={16} /> Export chat
           </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="chat-actions-item"
-            disabled={disabled}
-            onClick={() => void run(onDownload)}
-          >
-            <FileJson size={16} /> Download chat
-          </button>
-          <button type="button" role="menuitem" className="chat-actions-item" onClick={() => act(onSideBySide)}>
-            <Columns2 size={16} /> Side by side
-          </button>
+          {!teamMode && (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                className="chat-actions-item"
+                disabled={disabled}
+                onClick={() => void run(onDownload)}
+              >
+                <FileJson size={16} /> Download chat
+              </button>
+              <button type="button" role="menuitem" className="chat-actions-item" onClick={() => act(onSideBySide)}>
+                <Columns2 size={16} /> Side by side
+              </button>
+            </>
+          )}
           <button type="button" role="menuitem" className="chat-actions-item" onClick={() => act(onSearch)}>
             <Search size={16} /> Search in chat
           </button>

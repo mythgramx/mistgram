@@ -8,6 +8,8 @@ export interface SessionSummary {
   providerId: string | null;
   modelId: string | null;
   customAgent: string | null;
+  /** Set when this chat is a multi-agent team chat. */
+  teamId?: string | null;
   createdAt: number;
   updatedAt: number;
   totalTokens: number;
@@ -26,6 +28,7 @@ export interface GlobalEvent {
     | "subagent_run"
     | "context_run"
     | "memory_run"
+    | "team_chat"
     | "mcp";
   sessionId?: string;
   status?: string;
@@ -36,6 +39,8 @@ export interface GlobalEvent {
   runId?: string;
   subAgent?: string;
   method?: string;
+  /** Multi-agent chat events: the agent whose status changed. */
+  agentId?: string;
 }
 
 /** Process-wide bus feeding the global WebSocket so the sidebar stays live. */

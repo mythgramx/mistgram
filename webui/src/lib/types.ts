@@ -151,6 +151,9 @@ export interface MessageView {
   endedAt?: number;
   attachments?: Attachment[];
   toolCalls?: ToolCallView[];
+  /** Set on a user-role message another team agent sent. */
+  fromAgentId?: string;
+  fromName?: string;
   error?: string;
   superseded?: boolean;
 }
@@ -172,6 +175,8 @@ export interface SessionMeta {
   providerId: string | null;
   modelId: string | null;
   customAgent: string | null;
+  /** Set when this chat is a multi-agent team chat. */
+  teamId?: string | null;
   contextWindow: number | null;
   archived: boolean;
   createdAt: number;
@@ -205,6 +210,7 @@ export interface SessionSummary {
   providerId: string | null;
   modelId: string | null;
   customAgent: string | null;
+  teamId?: string | null;
   createdAt: number;
   updatedAt: number;
   totalTokens: number;
@@ -873,4 +879,81 @@ export interface KnowledgeFileDetail {
   knowledge: KnowledgeRecord;
   file: string;
   content: string;
+}
+
+// ---- multi-agent teams ---------------------------------------------------
+
+export type TeamAgentRole = "leader" | "member";
+export type TeamAgentStatus = "idle" | "running" | "error" | "aborted" | "interrupted";
+
+export interface TeamAgent {
+  id: string;
+  teamId: string;
+  role: TeamAgentRole;
+  name: string;
+  description: string;
+  systemPrompt: string;
+  logo: string | null;
+  position: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Team {
+  id: string;
+  name: string;
+  description: string;
+  logo: string | null;
+  enabled: boolean;
+  createdAt: number;
+  updatedAt: number;
+  agents: TeamAgent[];
+  leader: TeamAgent | null;
+  members: TeamAgent[];
+}
+
+export interface TeamsResponse {
+  teams: Team[];
+  dir: string;
+  count: number;
+}
+
+export interface TeamAgentSummary {
+  agentId: string;
+  chatAgentId: string;
+  name: string;
+  role: TeamAgentRole;
+  description: string;
+  logo: string | null;
+  status: TeamAgentStatus;
+  running: boolean;
+  pendingTask: boolean;
+  contextTokens: number;
+  contextWindow: number | null;
+  updatedAt: number;
+}
+
+export interface TeamChatInfo {
+  id: string;
+  teamId: string;
+  leaderId: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TeamChatView {
+  session: SessionMeta;
+  team: Team;
+  chat: TeamChatInfo;
+  agents: TeamAgentSummary[];
+}
+
+/** Payload used by the team create/edit dialog. */
+export interface TeamAgentDraft {
+  id?: string;
+  role: TeamAgentRole;
+  name: string;
+  description: string;
+  systemPrompt: string;
+  logo: string | null;
 }

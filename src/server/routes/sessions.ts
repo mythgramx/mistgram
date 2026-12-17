@@ -7,6 +7,7 @@ import { buildAttachedPreview } from "../../attachments/preview.ts";
 import { getAttachedFile, listAttachedFiles } from "../../attachments/index.ts";
 import { respondToUserInput } from "../../interaction/index.ts";
 import type { Attachment, UserInputAnswer, UserInputValue } from "../../session/events.ts";
+import { teamChatManager } from "../../teams/manager.ts";
 
 export const sessionsRouter = Router();
 
@@ -218,6 +219,7 @@ sessionsRouter.patch("/:id", async (req, res, next) => {
 
 sessionsRouter.delete("/:id", async (req, res, next) => {
   try {
+    await teamChatManager.dispose(req.params.id).catch(() => {});
     await manager.delete(req.params.id);
     res.json({ ok: true });
   } catch (err) {

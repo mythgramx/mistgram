@@ -274,4 +274,76 @@ CREATE TABLE IF NOT EXISTS mcp_settings (
   sub_agent_access INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS agent_teams (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  logo TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_agent_teams_updated ON agent_teams(updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS agent_team_agents (
+  id TEXT PRIMARY KEY,
+  team_id TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'member',
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  system_prompt TEXT NOT NULL DEFAULT '',
+  logo TEXT,
+  position INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_agent_team_agents_team ON agent_team_agents(team_id, position ASC);
+
+CREATE TABLE IF NOT EXISTS team_chats (
+  id TEXT PRIMARY KEY,
+  team_id TEXT NOT NULL,
+  leader_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_team_chats_team ON team_chats(team_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS team_agent_chats (
+  id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'member',
+  status TEXT NOT NULL DEFAULT 'idle',
+  workspace TEXT NOT NULL,
+  provider_id TEXT,
+  model_id TEXT,
+  context_window INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  last_seq INTEGER NOT NULL DEFAULT 0,
+  persisted_seq INTEGER NOT NULL DEFAULT 0,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0,
+  completion_tokens INTEGER NOT NULL DEFAULT 0,
+  total_tokens INTEGER NOT NULL DEFAULT 0,
+  context_tokens INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  pending_report_to TEXT,
+  pending_task TEXT,
+  UNIQUE(chat_id, agent_id)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_team_agent_chats_chat ON team_agent_chats(chat_id, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS team_agent_events (
+  chat_agent_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  data TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  PRIMARY KEY (chat_agent_id, seq)
+) WITHOUT ROWID;
 `;

@@ -9,6 +9,7 @@ export interface GlobalWsEvent {
     | "subagent_run"
     | "context_run"
     | "memory_run"
+    | "team_chat"
     | "mcp";
   sessionId?: string;
   status?: string;
@@ -19,6 +20,7 @@ export interface GlobalWsEvent {
   runId?: string;
   subAgent?: string;
   method?: string;
+  agentId?: string;
 }
 
 /** Global stream for sidebar status/title updates, reconnecting with exponential backoff. */

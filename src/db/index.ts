@@ -75,6 +75,9 @@ async function migrate(conn: SqliteDb): Promise<void> {
   if (!sessionColumns.some((column) => column.name === "context_tokens")) {
     await conn.exec("ALTER TABLE sessions ADD COLUMN context_tokens INTEGER NOT NULL DEFAULT 0");
   }
+  if (!sessionColumns.some((column) => column.name === "team_id")) {
+    await conn.exec("ALTER TABLE sessions ADD COLUMN team_id TEXT");
+  }
 
   // The global max-tokens setting was replaced by each model's output limit.
   await conn.exec("DELETE FROM settings WHERE key = 'max_tokens'");
@@ -155,6 +158,24 @@ export const db = {
   ) {
     if (!rows.length && !extra) return;
     await call({ type: "flushContext", runId, rows, lastSeq, ...extra });
+  },
+
+  /** Persist a batch of coalesced multi-agent team events in one transaction. */
+  async flushTeamAgent(
+    chatAgentId: string,
+    rows: EventRow[],
+    lastSeq: number,
+    extra?: {
+      status?: string;
+      tokens?: TokenUsage;
+      context?: number;
+      error?: string | null;
+      pendingReportTo?: string | null;
+      pendingTask?: string | null;
+    },
+  ) {
+    if (!rows.length && !extra) return;
+    await call({ type: "flushTeamAgent", chatAgentId, rows, lastSeq, ...extra });
   },
 
   /** Persist a batch of coalesced memory-agent run events in one transaction. */

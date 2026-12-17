@@ -158,6 +158,7 @@ class SessionManager {
         providerId: live?.providerId ?? row.provider_id,
         modelId: live?.modelId ?? row.model_id,
         customAgent: live?.customAgent ?? row.custom_agent ?? null,
+        teamId: live?.teamId ?? row.team_id ?? null,
         createdAt: row.created_at,
         updatedAt: live?.updatedAt ?? row.updated_at,
         totalTokens: live?.usage.total ?? row.total_tokens,
@@ -298,6 +299,9 @@ class SessionManager {
   async start(id: string, text: string, attachments: Attachment[] = []) {
     const session = await this.getOrLoad(id);
     if (!session) throw new Error(`Session not found: ${id}`);
+    if (session.teamId) {
+      throw new Error("This is a multi-agent chat. Send the message to a team agent instead.");
+    }
     if (session.running) {
       session.queueMessage(text, attachments, false, true);
       this.armMemoryTimer(id);

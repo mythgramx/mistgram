@@ -37,6 +37,19 @@ type Inbound =
     }
   | {
       id: number;
+      type: "flushTeamAgent";
+      chatAgentId: string;
+      rows: EventRow[];
+      lastSeq: number;
+      status?: string;
+      tokens?: TokenUsage;
+      context?: number;
+      error?: string | null;
+      pendingReportTo?: string | null;
+      pendingTask?: string | null;
+    }
+  | {
+      id: number;
       type: "flushMemory";
       runId: string;
       rows: EventRow[];
@@ -196,6 +209,55 @@ async function handle(msg: Inbound) {
           msg.tokens?.completion ?? 0,
           msg.tokens?.total ?? 0,
           msg.runId,
+        ],
+      );
+      await db.exec("COMMIT");
+    } catch (err) {
+      try {
+        await db.exec("ROLLBACK");
+      } catch {}
+      throw err;
+    }
+    return;
+  }
+  if (msg.type === "flushTeamAgent") {
+    await db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const row of msg.rows) {
+        await db.run(
+          "INSERT OR REPLACE INTO team_agent_events(chat_agent_id, seq, type, data, ts) VALUES (?,?,?,?,?)",
+          [msg.chatAgentId, row.seq, row.type, row.data, row.ts],
+        );
+      }
+      await db.run(
+        `UPDATE team_agent_chats SET
+           last_seq = MAX(last_seq, ?),
+           persisted_seq = MAX(persisted_seq, ?),
+           updated_at = ?,
+           status = COALESCE(?, status),
+           error = ?,
+           context_tokens = COALESCE(?, context_tokens),
+           pending_report_to = CASE WHEN ? = 1 THEN ? ELSE pending_report_to END,
+           pending_task = CASE WHEN ? = 1 THEN ? ELSE pending_task END,
+           prompt_tokens = ?,
+           completion_tokens = ?,
+           total_tokens = ?
+         WHERE id = ?`,
+        [
+          msg.lastSeq,
+          msg.lastSeq,
+          Date.now(),
+          msg.status ?? null,
+          msg.error ?? null,
+          msg.context ?? null,
+          msg.pendingReportTo === undefined ? 0 : 1,
+          msg.pendingReportTo ?? null,
+          msg.pendingTask === undefined ? 0 : 1,
+          msg.pendingTask ?? null,
+          msg.tokens?.prompt ?? 0,
+          msg.tokens?.completion ?? 0,
+          msg.tokens?.total ?? 0,
+          msg.chatAgentId,
         ],
       );
       await db.exec("COMMIT");

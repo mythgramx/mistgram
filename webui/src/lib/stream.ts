@@ -268,6 +268,20 @@ export class SessionStream {
         this.byId.set(message.id, message);
         break;
       }
+      case "team_message": {
+        const message: MessageView = {
+          id: payload.messageId,
+          role: "user",
+          text: payload.text ?? "",
+          done: true,
+          createdAt: ev.ts,
+          fromAgentId: payload.fromAgentId,
+          fromName: payload.fromName,
+        };
+        this.messages = [...this.messages, message];
+        this.byId.set(message.id, message);
+        break;
+      }
       case "message_start": {
         const message: MessageView = {
           id: payload.messageId,

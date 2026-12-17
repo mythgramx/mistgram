@@ -1,4 +1,5 @@
 import { ALL_TOOLS } from "../tools/index.ts";
+import { TEAM_TOOL_NAMES } from "../teams/types.ts";
 
 /** Tools a sub-agent must never receive: it cannot create/call other agents or present assets. */
 export const SUB_AGENT_BLOCKED_TOOLS = new Set([
@@ -21,6 +22,7 @@ export const SUB_AGENT_BLOCKED_TOOLS = new Set([
   "list_available_mcp_servers",
   "connect_local_mcp_server",
   "connect_remote_mcp",
+  ...TEAM_TOOL_NAMES,
 ]);
 
 export interface AssignableTool {

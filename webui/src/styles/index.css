@@ -97,6 +97,7 @@
 @import "./features/memory.css";
 @import "./features/memory-agent.css";
 @import "./features/knowledge.css";
+@import "./features/teams.css";
 
 /* Generated UI (OpenUI Lang) in assistant messages */
 @import "./features/generative-ui.css";

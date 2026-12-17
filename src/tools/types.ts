@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { SubAgentRuntime } from "../subagents/types.ts";
+import type { TeamToolRuntime } from "../teams/types.ts";
 import type { AgentEvent } from "../session/events.ts";
 
 export interface ToolModelInfo {
@@ -28,6 +29,8 @@ export interface ToolContext {
   emit?: (event: AgentEvent) => void;
   /** MCP servers this agent may use; sub-agents get a restricted set. */
   mcpServers?: Set<string> | null;
+  /** Present only when the agent is a leader or member of a multi-agent team. */
+  team?: TeamToolRuntime;
 }
 
 export interface ToolResult {

@@ -15,6 +15,8 @@ import { cancelSessionUserInputs } from "../interaction/index.ts";
 import { buildMemoryContext, loadMemorySettings, type MemorySettings } from "../memory/index.ts";
 import { generativeUiSection } from "../generativeui/index.ts";
 import { datadir } from "../datadir/index.ts";
+import type { TeamToolRuntime } from "../teams/types.ts";
+import { teamSection } from "../teams/prompt.ts";
 
 const log = createLogger("agent");
 
@@ -54,6 +56,14 @@ export interface AgentOptions {
   reasoningEffort?: string | null;
   temperature?: number | null;
   maxTokens?: number | null;
+  /** Persistent memory injection and `memory_search`. Team agents turn this off. */
+  memory?: boolean;
+  /** Name the chat from the first user prompt. Team chats name themselves from the leader. */
+  autoTitle?: boolean;
+  /** Context-run owner kind, so compaction runs can be grouped per chat type. */
+  parentKind?: "chat" | "team";
+  /** Present only for a multi-agent team agent; exposes the three team tools. */
+  team?: TeamToolRuntime;
 }
 
 interface AccumulatedToolCall {
@@ -80,7 +90,14 @@ export interface AgentRunSession {
   running: boolean;
   resetAbortController(): void;
   takeQueued(): QueuedMessage | undefined;
-  pushUserMessage(text: string, attachments?: Attachment[], injectedContext?: string): string;
+  pushUserMessage(
+    text: string,
+    attachments?: Attachment[],
+    injectedContext?: string,
+    meta?: { fromAgentId: string; fromName: string },
+  ): string;
+  /** Incoming agent-to-agent messages waiting to be appended after the next tool results. */
+  takeNotifications?(): { fromAgentId: string; fromName: string; text: string }[];
   setTitle(title: string): void;
   setStatus(status: SessionStatus): void;
   clearQueue(): void;
@@ -136,12 +153,13 @@ export class Agent {
         if (!next) break;
         if (!next.retry) {
           // Memory is appended once, to the first user input of the session, so later turns and
-          // queued follow-ups do not repeat it.
+          // queued follow-ups do not repeat it. Team agents never inject memory.
           const isFirstInput = !session.conversation.some((message) => message.role === "user");
-          const injected = isFirstInput ? await buildMemoryContext().catch(() => "") : "";
-          session.pushUserMessage(next.text, next.attachments, injected);
+          const injected =
+            isFirstInput && this.opts.memory !== false ? await buildMemoryContext().catch(() => "") : "";
+          session.pushUserMessage(next.text, next.attachments, injected, next.meta);
         }
-        if (session.title === "New chat") {
+        if (this.opts.autoTitle !== false && session.title === "New chat") {
           const title = next.text.replace(/\s+/g, " ").trim().slice(0, 70) || "New chat";
           session.setTitle(title);
         }
@@ -170,14 +188,15 @@ export class Agent {
     session.setStatus("running");
     this.contextSettings = await loadContextSettings().catch(() => this.contextSettings);
     this.memorySettings = await loadMemorySettings().catch(() => this.memorySettings);
-    const memoryEnabled = this.memorySettings?.enabled ?? true;
+    const memoryEnabled = this.opts.memory !== false && (this.memorySettings?.enabled ?? true);
     const base = this.opts.systemPrompt
       ? renderSystemPrompt(this.opts.systemPrompt, session.workspace, memoryEnabled)
       : renderSystemPrompt(await loadSystemPrompt(), session.workspace, memoryEnabled);
     // Generative UI is a capability, not a persona: appended last so a custom agent's prompt
     // still leads, and dropped entirely when the setting is off.
     const uiSection = await generativeUiSection().catch(() => null);
-    const system = uiSection ? `${base}\n\n${uiSection}` : base;
+    const team = this.opts.team ? teamSection(this.opts.team) : null;
+    const system = [base, team, uiSection].filter(Boolean).join("\n\n");
     if (!session.contextWindow && this.opts.model.contextWindow) {
       session.contextWindow = this.opts.model.contextWindow;
     }
@@ -198,13 +217,13 @@ export class Agent {
         this.opts.allowedTools ?? undefined,
         undefined,
         undefined,
-        { memory: memoryEnabled },
+        { memory: memoryEnabled, team: Boolean(this.opts.team) },
       );
       const toolsTokens = Math.ceil(JSON.stringify(tools).length / 4);
 
       const managed = await manageContext({
         sessionId: session.id,
-        parentKind: "chat",
+        parentKind: this.opts.parentKind ?? "chat",
         parentId: session.id,
         messages: session.conversation,
         system,
@@ -361,6 +380,20 @@ export class Agent {
           });
         }
       }
+
+      // Teammates that messaged this agent mid-run are delivered once, right after the tool
+      // results, so the model sees them on its next call without breaking tool-message ordering.
+      const notes = session.takeNotifications?.() ?? [];
+      for (const note of notes) {
+        session.conversation.push({ role: "user", content: `[Message from ${note.fromName}]\n${note.text}` });
+        session.emit({
+          type: "team_message",
+          messageId: newId("msg"),
+          fromAgentId: note.fromAgentId,
+          fromName: note.fromName,
+          text: note.text,
+        });
+      }
     }
   }
 
@@ -375,6 +408,7 @@ export class Agent {
       subAgents: this.runtime(),
       toolCallId: call.id,
       emit: (event) => session.emit(event),
+      team: this.opts.team,
     });
 
     const allReadOnly = calls.every((c) => getTool(c.name)?.readOnly);

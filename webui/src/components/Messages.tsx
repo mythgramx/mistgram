@@ -893,6 +893,11 @@ const UserMessage = memo(function UserMessage({ message }: { message: MessageVie
           activatePrompt();
         }}
       >
+        {message.fromName && (
+          <div className="team-message-from">
+            <Bot size={11} aria-hidden="true" /> From {message.fromName}
+          </div>
+        )}
         <div
           ref={contentRef}
           id={contentId}
@@ -1230,7 +1235,7 @@ const TurnActions = memo(function TurnActions({
   metaOpen?: boolean;
   stopped?: boolean;
   canRetry: boolean;
-  onRetry: () => void;
+  onRetry?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   const [liked, setLiked] = useState(false);
@@ -1375,16 +1380,18 @@ const TurnActions = memo(function TurnActions({
         </span>
       </button>
 
-      <button
-        type="button"
-        className="turn-action"
-        onClick={onRetry}
-        disabled={!canRetry}
-        title={canRetry ? "Retry response" : "Only the latest turn can be retried"}
-        aria-label="Retry response"
-      >
-        <RotateCw size={17} />
-      </button>
+      {onRetry && (
+        <button
+          type="button"
+          className="turn-action"
+          onClick={onRetry}
+          disabled={!canRetry}
+          title={canRetry ? "Retry response" : "Only the latest turn can be retried"}
+          aria-label="Retry response"
+        >
+          <RotateCw size={17} />
+        </button>
+      )}
 
       <div className="turn-action-more">
         <button
@@ -1755,7 +1762,7 @@ function AssistantTurn({
           metaOpen={metaOpen}
           stopped={stopped}
           canRetry={Boolean(canRetry)}
-          onRetry={onRetry ?? (() => {})}
+          onRetry={onRetry}
         />
       )}
     </div>

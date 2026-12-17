@@ -4,7 +4,7 @@ import type { SessionSummary, SettingsResponse } from "../lib/types.ts";
 import { api } from "../lib/api.ts";
 import { useResizable, SIDEBAR_WIDTH_DEFAULTS, SIDEBAR_WIDTH_KEYS } from "../lib/useResizable.ts";
 import { ChatMenu } from "./ChatMenu.tsx";
-import { Archive, BookOpen, Bot, Boxes, Brain, Ellipsis, House, MessageSquare, Palette, PanelLeft, Pin, Plug, Plus, Presentation, Settings, Sparkles, UserRound, X } from "lucide-react";
+import { Archive, BookOpen, Bot, Boxes, Brain, Ellipsis, House, MessageSquare, Palette, PanelLeft, Pin, Plug, Plus, Presentation, Settings, Sparkles, UserRound, Users, X } from "lucide-react";
 import { McpIcon } from "./McpIcon.tsx";
 import { Logo } from "./Logo.tsx";
 
@@ -189,6 +189,12 @@ export function Sidebar({ sessions, settings, open, onOpenChange, onNewChat, onO
     navigate("/custom-agents");
   };
 
+  const openMultiAgent = () => {
+    setOpen(false);
+    setChatMenu(null);
+    navigate("/multi-agent");
+  };
+
   const openArtifacts = () => {
     setOpen(false);
     setChatMenu(null);
@@ -335,6 +341,14 @@ export function Sidebar({ sessions, settings, open, onOpenChange, onNewChat, onO
           <UserRound size={19} />
         </button>
         <button
+          className={`rail-btn${location.pathname === "/multi-agent" ? " active" : ""}`}
+          data-label="Multi-agent"
+          aria-label="Multi-agent"
+          onClick={openMultiAgent}
+        >
+          <Users size={19} />
+        </button>
+        <button
           className={`rail-btn${location.pathname === "/artifacts" ? " active" : ""}`}
           data-label="Artifacts"
           aria-label="Artifacts"
@@ -430,6 +444,9 @@ export function Sidebar({ sessions, settings, open, onOpenChange, onNewChat, onO
         </button>
         <button className={`sidebar-action${location.pathname === "/custom-agents" ? " active" : ""}`} onClick={openCustomAgents}>
           <UserRound size={19} /> Custom agents
+        </button>
+        <button className={`sidebar-action${location.pathname === "/multi-agent" ? " active" : ""}`} onClick={openMultiAgent}>
+          <Users size={19} /> Multi-agent
         </button>
         <button className={`sidebar-action${location.pathname === "/artifacts" ? " active" : ""}`} onClick={openArtifacts}>
           <Boxes size={19} /> Artifacts

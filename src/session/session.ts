@@ -20,6 +20,8 @@ const log = createLogger("session");
 
 export interface QueuedMessage extends QueuedPrompt {
   retry?: boolean;
+  /** Set when another agent of the same team sent this message. */
+  meta?: { fromAgentId: string; fromName: string };
 }
 
 const COALESCE_MS = 16;
@@ -35,6 +37,8 @@ export class AgentSession {
   providerId: string | null;
   modelId: string | null;
   customAgent: string | null;
+  /** Set when this chat belongs to a multi-agent team. */
+  teamId: string | null;
   contextWindow: number | null;
   archived: boolean;
   createdAt: number;
@@ -70,6 +74,7 @@ export class AgentSession {
     this.providerId = row.provider_id;
     this.modelId = row.model_id;
     this.customAgent = row.custom_agent ?? null;
+    this.teamId = row.team_id ?? null;
     this.contextWindow = row.context_window;
     this.archived = row.archived === 1;
     this.createdAt = row.created_at;
@@ -260,7 +265,12 @@ export class AgentSession {
    * `injectedContext` is persistent memory appended to the model input only: the transcript keeps
    * the user's own text, and a `memory_context` event makes replay rebuild the same content.
    */
-  pushUserMessage(text: string, attachments: Attachment[] = [], injectedContext = ""): string {
+  pushUserMessage(
+    text: string,
+    attachments: Attachment[] = [],
+    injectedContext = "",
+    _meta?: { fromAgentId: string; fromName: string },
+  ): string {
     const messageId = newId("msg");
     if (injectedContext.trim()) this.emit({ type: "memory_context", messageId, text: injectedContext });
     this.emit({ type: "user_message", messageId, text, attachments });
@@ -358,6 +368,7 @@ export class AgentSession {
       providerId: this.providerId,
       modelId: this.modelId,
       customAgent: this.customAgent,
+      teamId: this.teamId,
       contextWindow: this.contextWindow,
       archived: this.archived,
       createdAt: this.createdAt,

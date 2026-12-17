@@ -31,6 +31,9 @@ when the tab closes, and the UI attaches to a live event stream with gap-free re
 - **Refresh-proof.** Every event has a per-session monotonic `seq`. A refresh loads a snapshot and
   resumes at `lastSeq`; nothing is lost, nothing is duplicated.
 - **Multi-session.** Any number of sessions run concurrently. Abort stops only that session.
+- **Multi-agent teams.** Build unlimited teams of a leader plus any number of members, each with its own
+  name, description and system prompt. The leader delegates with native tool calls, members work in
+  parallel and report back, and every agent keeps its own context and transcript in one chat.
 - **SQLite ingest.** `node:sqlite` (no native build, never `better-sqlite3`), WAL, a worker-thread
   writer, coalesced delta chunks and a 2-second flush from a RAM buffer.
 - **ReAct loop, no iteration limit.** Thought → Action → Observation → repeat, until the task is done
@@ -242,6 +245,24 @@ travel over ACP `session/update` notifications, and `session/cancel` stops the t
 make sense in the app's own UI — `ask_for_something`, `submit_plan`, the artifact/slide/design
 presenters, and the connector and MCP connect helpers — are hidden from ACP sessions.
 
+### Multi-agent teams
+
+- Open **Multi-agent** from the left rail, choose **New team**, then describe the leader (name,
+  description, system prompt) and use **Add team member** for as many teammates as you want. Every
+  agent can also carry its own logo.
+- **Open chat** starts a chat for that team: the leader is selected first, and the left rail lists the
+  leader and members with live status. Click any of them to read that agent's own transcript.
+- Ask the leader for something. It lists the team with `list_agent_team_members`, delegates with
+  `delegate_task_or_send_message`, checks progress with `get_team_members_status`, and combines the
+  reports into its answer. Members run in parallel; a member that finishes must report to the leader,
+  and the manager nudges it once if it forgets.
+- Messages between agents appear in the transcript as a **From <name>** bubble. Agents also exchange
+  messages while working: a message for a busy agent is delivered after its current tool results
+  instead of interrupting it.
+- You can talk to any member directly — useful for follow-ups that do not need the leader.
+- Team chats behave like normal chats: they appear in the sidebar, stream live, survive a refresh, and
+  can be archived, renamed, exported or deleted.
+
 ### Sessions
 
 - A new chat creates a 30-character session id (`[a-z0-9]`, `crypto.randomBytes`, no modulo bias) and
@@ -329,6 +350,19 @@ the client re-reads the snapshot. Result: refresh → instant history → live c
 | WS | `/api/terminal?id=&cwd=&cols=&rows=` | persistent PTY shell (input, resize, restart, output replay) |
 
 ---
+
+## Teams API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` · `POST` | `/api/teams` | list / create a team |
+| `GET` · `PUT` · `DELETE` | `/api/teams/:id` | read / update / delete a team |
+| `GET` · `POST` | `/api/teams/:id/chats` | chats of a team / start a chat |
+| `GET` · `PATCH` | `/api/teams/chats/:chatId` | live roster + session / model and workspace |
+| `GET` | `/api/teams/chats/:chatId/agents/:agentId` | snapshot for one agent |
+| `GET` | `/api/teams/chats/:chatId/agents/:agentId/events` | SSE replay + live for one agent |
+| `POST` | `/api/teams/chats/:chatId/agents/:agentId/messages` | send a message to one agent |
+| `POST` | `/api/teams/chats/:chatId/agents/:agentId/abort` · `/clear` | abort / reset one agent |
 
 ## Tools
 

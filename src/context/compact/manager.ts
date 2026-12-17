@@ -60,7 +60,7 @@ class ContextRunManager {
 
   async createRun(input: {
     sessionId: string | null;
-    parentKind: "chat" | "subagent";
+    parentKind: "chat" | "subagent" | "team";
     parentId: string | null;
     method: string;
     workspace: string;

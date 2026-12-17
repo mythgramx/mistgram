@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/p
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { datadir } from "../datadir/index.ts";
 import { ALL_TOOLS } from "../tools/index.ts";
+import { TEAM_TOOL_NAMES } from "../teams/types.ts";
 import { Mutex } from "../util/async.ts";
 import { createLogger } from "../util/logger.ts";
 import { readJson, writeJson } from "../util/store.ts";
@@ -68,11 +69,17 @@ function validatePrompt(raw: string): string {
 function sanitizeTools(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const known = new Set(ALL_TOOLS.map((tool) => tool.name));
-  return [...new Set(raw.map((value) => String(value ?? "").trim()).filter((name) => known.has(name)))];
+  return [
+    ...new Set(
+      raw
+        .map((value) => String(value ?? "").trim())
+        .filter((name) => known.has(name) && !TEAM_TOOL_NAMES.has(name)),
+    ),
+  ];
 }
 
 export function defaultCustomAgentTools(): string[] {
-  return ALL_TOOLS.map((tool) => tool.name);
+  return ALL_TOOLS.map((tool) => tool.name).filter((name) => !TEAM_TOOL_NAMES.has(name));
 }
 
 function isInside(parent: string, child: string): boolean {

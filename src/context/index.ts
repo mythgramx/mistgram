@@ -75,7 +75,7 @@ export async function loadContextSettings(): Promise<ContextSettings> {
 
 export interface ManageContextInput {
   sessionId: string | null;
-  parentKind: "chat" | "subagent";
+  parentKind: "chat" | "subagent" | "team";
   parentId: string | null;
   /** Conversation without the system prompt. */
   messages: ChatMessage[];

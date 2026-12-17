@@ -46,6 +46,10 @@ import type {
   SlideProject,
   SlidesResponse,
   Snapshot,
+  Team,
+  TeamAgentDraft,
+  TeamChatView,
+  TeamsResponse,
   SubAgentDetail,
   SubAgentRunSummary,
   SubAgentsResponse,
@@ -114,6 +118,53 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+
+  teams: () => request<TeamsResponse>("/teams"),
+  createTeam: (body: {
+    name: string;
+    description: string;
+    logo: string | null;
+    enabled: boolean;
+    agents: TeamAgentDraft[];
+  }) => request<{ team: Team }>("/teams", { method: "POST", body: JSON.stringify(body) }),
+  updateTeam: (
+    id: string,
+    body: {
+      name?: string;
+      description?: string;
+      logo?: string | null;
+      enabled?: boolean;
+      agents?: TeamAgentDraft[];
+    },
+  ) => request<{ team: Team }>(`/teams/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteTeam: (id: string) => request<{ ok: boolean }>(`/teams/${id}`, { method: "DELETE" }),
+  activateTeam: (id: string) =>
+    request<{ team: Team }>(`/teams/${id}/activate`, { method: "POST" }),
+  deactivateTeam: (id: string) =>
+    request<{ team: Team }>(`/teams/${id}/deactivate`, { method: "POST" }),
+  uploadTeamAsset: (dataUrl: string) =>
+    request<{ path: string; url: string }>("/teams/assets", {
+      method: "POST",
+      body: JSON.stringify({ dataUrl }),
+    }),
+  createTeamChat: (teamId: string) =>
+    request<TeamChatView>(`/teams/${teamId}/chats`, { method: "POST" }),
+  teamChat: (chatId: string) => request<TeamChatView>(`/teams/chats/${chatId}`),
+  updateTeamChatSettings: (
+    chatId: string,
+    body: { workspace?: string; providerId?: string; modelId?: string; contextWindow?: number | null },
+  ) => request<TeamChatView>(`/teams/chats/${chatId}`, { method: "PATCH", body: JSON.stringify(body) }),
+  teamAgentSnapshot: (chatId: string, agentId: string) =>
+    request<Snapshot>(`/teams/chats/${chatId}/agents/${agentId}`),
+  teamSendMessage: (chatId: string, agentId: string, text: string, attachments: Attachment[] = []) =>
+    request<{ ok: boolean; delivered: "started" | "notified" }>(
+      `/teams/chats/${chatId}/agents/${agentId}/messages`,
+      { method: "POST", body: JSON.stringify({ text, attachments }) },
+    ),
+  teamAbort: (chatId: string, agentId: string) =>
+    request<{ ok: boolean }>(`/teams/chats/${chatId}/agents/${agentId}/abort`, { method: "POST" }),
+  teamClear: (chatId: string, agentId: string) =>
+    request<{ ok: boolean }>(`/teams/chats/${chatId}/agents/${agentId}/clear`, { method: "POST" }),
 
   skills: () => request<SkillsResponse>("/skills"),
   skill: (name: string) => request<SkillDetail>(`/skills/${encodeURIComponent(name)}`),

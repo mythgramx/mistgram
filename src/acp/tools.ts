@@ -15,6 +15,9 @@ export const ACP_BLOCKED_TOOLS = new Set([
   "connect_applications_connectors",
   "connect_local_mcp_server",
   "connect_remote_mcp",
+  "delegate_task_or_send_message",
+  "get_team_members_status",
+  "list_agent_team_members",
 ]);
 
 export function acpAllowedTools(selected: string[]): string[] {

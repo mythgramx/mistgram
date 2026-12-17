@@ -63,7 +63,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + session suite  (281 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + teams + session suite  (293 tests)
 npm run acp                     # ACP agent over stdio (same as `npx --yes mistgram`)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
@@ -219,6 +219,12 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   ├── memory/index.ts        ← memory.json registry, built-in MEMORY/USER/SOUL/TEMP-MEMORY, first-request context
 │   ├── memory/agent/          ← background memory agent: settings, prompt, ReAct runner, run buffer, per-chat idle timer
 │   ├── knowledge/index.ts     ← knowledge.json registry, entry folders + KNOWLEDGE.md guides, upload/docs/curl/text
+│   ├── teams/
+│   │   ├── types.ts           ← team/agent/chat records, normalizeTeamAgents, report reminder helpers
+│   │   ├── store.ts           ← SQLite teams/team_agents/team_chats/team_agent_chats/team_agent_events
+│   │   ├── chat.ts            ← TeamAgentChat: per-agent conversation, buffer, flush, notifications
+│   │   ├── manager.ts         ← teamChatManager: chats, runs, delegation, notifications, SSE snapshots
+│   │   └── prompt.ts          ← teamSection() appended to a team agent's system prompt
 │   ├── todos/index.ts         ← per-session todo list store (.mistgram/todos/<sessionId>.json)
 │   ├── artifacts/index.ts     ← artifacts.json registry, save/list/show/update/delete, media rejection
 │   ├── slides/index.ts        ← slides.json registry, organize/manage slide projects, per-slide files
@@ -240,7 +246,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── terminal.ts        ← `/api/terminal` WebSocket bridge (input, resize, restart, output replay)
 │   │   ├── sse.ts             ← per-session SSE with replay (?after= / Last-Event-ID) + `reset`
 │   │   ├── fsutil.ts          ← directory listing / path validation helpers
-│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,mcp,memory,knowledge,workspace,browser}.ts
+│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,mcp,memory,knowledge,teams,workspace,browser}.ts
 │   ├── util/
 │   │   ├── ids.ts             ← newId() (crypto, no modulo bias), 30-char session ids
 │   │   ├── async.ts           ← sleep, Mutex, mapLimit, withTimeout
@@ -262,6 +268,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         ├── pages/Archive.tsx  ← archived chat list with Unarchive
         ├── pages/Memory.tsx   ← memory files: list/search, create/edit/delete, first-request toggle, settings banner
         ├── pages/Knowledge.tsx ← knowledge base: entries with files, add via upload/docs/curl/text, file preview
+        ├── pages/MultiAgent.tsx ← team list + team editor (leader, Add team member, unlimited members)
         ├── pages/Skills.tsx   ← skill manager: create/edit/rename/delete/import/repair
         ├── pages/SubAgents.tsx ← sub-agent manager: create/edit/delete, tool allow-list, system-prompt upload
         ├── pages/CustomAgents.tsx ← custom-agent manager: create/edit/delete, tool selection, prompt upload, start chat
@@ -1016,9 +1023,77 @@ own run log, its own timer and its own dashboard, and it never touches the main 
   events on `/api/ws` refresh it. The timer itself is only visible here.
 * **Settings → Memory** holds the on/off switch and the interval (Save interval). Nothing else configures it.
 
+### 6.17 Multi-agent teams (`src/teams/`)
+
+A team is one leader plus unlimited members; each agent has a name, a description and its own system
+prompt. A team chat runs every agent as an independent conversation, so each keeps its own context,
+tools, usage and transcript, and the leader coordinates by delegating with native tool calls.
+
+* **Storage.** SQLite tables `teams`, `team_agents`, `team_chats`, `team_agent_chats`, `team_agent_events`
+  (`src/db/schema.ts`). A team chat is also a normal `sessions` row (`sessions.team_id`), so the sidebar,
+  archive, pin, rename, delete, export and the `/api/ws` list work unchanged.
+* **Store** (`store.ts`). `createTeam` / `updateTeam` / `deleteTeam` (returns the deleted chat ids),
+  `listTeams`, `getTeam`, `listTeamChats`, `createTeamChat`, `createTeamAgentChat`, `listTeamAgentChats`,
+  `updateTeamAgentChats`, `findTeamAgentChat(chatId, agentId)` — it matches the conversation row id **or**
+  the team agent id, because the UI addresses a conversation by `team_agent_chats.id` while tools and the
+  roster use the team agent id. `normalizeTeamAgents()` requires a name, description and system prompt for
+  every agent and keeps exactly one leader; display names are free text.
+* **Runtime** (`manager.ts` → `teamChatManager`). One `TeamAgentChat` (`chat.ts`) per (chat, agent) with the
+  same contract as `AgentSession`: seq, RAM buffer, 2 s flush into `team_agent_events`, snapshot + SSE
+  replay, abort, clear, usage and context fields. `start(chatId, agentId, text)` launches `Agent` without
+  awaiting. A message for an agent that is already running is delivered as a **notification**
+  (`team_message`) appended after the current tool results, never queued as a user turn.
+  `deliver(fromChat, items)` is what the delegate tool calls: it writes the task into the target's
+  conversation, records `pending_report_to` / `pending_task`, and starts the target when it is idle.
+  `getChat` returns `{chat, team, session, agents}` with live status; `applySettings` propagates a model or
+  workspace change to every conversation of the chat and to the session row.
+* **Tools** (offered only to team agents, `toolSpecs(..., {team: true})`): `list_agent_team_members`
+  (roster with exact agent ids and roles), `get_team_members_status` (idle / running / error /
+  unavailable, queued work, pending task) and `delegate_task_or_send_message` (one or many
+  `{agent_id, message}` items). All three are in `SUB_AGENT_BLOCKED_TOOLS` and `ACP_BLOCKED_TOOLS`: only a
+  team agent coordinates a team.
+* **Report contract.** A member that finishes a delegated task must report with the delegate tool. If it
+  ends its turn without reporting, the manager nudges it exactly once per delegation
+  (`shouldRemindReport` / `reportReminder`) and never loops.
+* **Prompt.** `teamSection()` (`src/teams/prompt.ts`) is appended to the agent's own system prompt with its
+  name, role, team name, the three tools and role-specific rules (leader: split and combine; member: do the
+  work and report). The persona stays user-authored.
+* **Failure path.** A run that fails before the model call (no model, missing key) drains the queue into
+  `pushUserMessage` so the asked task stays visible next to the error instead of vanishing.
+* **Routes** (`/api/teams`, §7). `PATCH /api/teams/chats/:chatId` updates the model/workspace of every
+  conversation. `POST /api/sessions/:id/messages` rejects team chats with a 400 pointing at the team
+  routes, and `DELETE /api/sessions/:id` disposes the live runs before deleting rows.
+* **UI.** `/multi-agent` (`MultiAgent.tsx`): stat strip, search, team cards (leader crown, member chips,
+  Open chat / Edit, `…` menu with Duplicate / Pause–Activate / Delete) and the team editor (logo upload,
+  name, description, leader block, **Add team member**, per-member delete, Save). A team chat is the normal
+  `Chat` page: `teamMode` hides queue/retry/clear actions that do not apply, the left rail
+  (`TeamAgentRail.tsx`) lists leader and members with live status, and clicking one switches both the
+  transcript and the SSE stream. Messages between agents render as a right-aligned `From <name>` bubble
+  (`Messages.tsx` reads `fromName`). Styles live in `features/teams.css`.
+
 ## 7. API reference
 
+### Multi-agent teams
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/teams` | teams + storage paths + counts |
+| `POST` | `/api/teams` | create `{name, description?, logo?, enabled?, agents[]}` |
+| `GET` | `/api/teams/:id` | one team with its agents |
+| `PUT` | `/api/teams/:id` | update name/description/logo/enabled/agents (replaces the roster) |
+| `DELETE` | `/api/teams/:id` | delete the team, its chats and their events |
+| `GET` | `/api/teams/:id/chats` | chats of one team |
+| `POST` | `/api/teams/:id/chats` | start a chat: one conversation per agent |
+| `GET` | `/api/teams/chats/:chatId` | `{chat, team, session, agents}` with live status |
+| `PATCH` | `/api/teams/chats/:chatId` | `{workspace?, providerId?, modelId?, contextWindow?}` for every agent |
+| `GET` | `/api/teams/chats/:chatId/agents/:agentId` | snapshot `{session, messages, lastSeq}` (row id or team agent id) |
+| `GET` | `/api/teams/chats/:chatId/agents/:agentId/events?after=` | **SSE** replay + live for one agent |
+| `POST` | `/api/teams/chats/:chatId/agents/:agentId/messages` | `{text, attachments?}` → start or notify that agent |
+| `POST` | `/api/teams/chats/:chatId/agents/:agentId/abort` | abort only that agent |
+| `POST` | `/api/teams/chats/:chatId/agents/:agentId/clear` | reset one agent's transcript |
+
 ### Sessions
+
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -1443,6 +1518,11 @@ focus — the caret is the only focus cue. `foundations/reset.css` kills the UA 
 glow on the black shell) and no feature sheet may add `:focus` / `:focus-within` border or outline rules
 for form fields. Buttons and disclosures keep their `:focus-visible` outlines.
 
+`.field` owns `input` / `select` / bare `textarea` styling in `features/providers.css`. A `<textarea>`
+with no `className` inside a `.field` gets the shared control look through
+`.field textarea:not([class])`; a textarea that carries a class (`.skill-textarea`, `.mcp-config-input`,
+`.knowledge-command`, …) keeps its own rules and must style itself completely.
+
 Icons come from `lucide-react`; do not add hand-drawn icon SVGs. The one exception is `McpIcon.tsx`,
 which carries the official Model Context Protocol mark (rail, sidebar, Settings nav, MCP page, local
 server logo). Its geometry is set through an inline `style` because `.rail-btn svg` and friends force
@@ -1478,6 +1558,7 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 | --- | --- |
 | `status` | `status` |
 | `user_message` | `messageId`, `text`, `attachments?` |
+| `team_message` | `messageId`, `fromAgentId`, `fromName`, `text` — a message between team agents; renders as a "From <name>" bubble and replays into the conversation as `[Message from <name>]` |
 | `memory_context` | `messageId`, `text` — persistent memory appended to that user message in the model input; never rendered in the transcript |
 | `message_start` | `messageId`, `role: "assistant"` |
 | `text_delta` | `messageId`, `text` |
@@ -1521,9 +1602,10 @@ MCP settings live in the `mcp_settings` table (`sub_agent_access`), not in `sett
 ### Automated
 
 ```bash
-npm test            # 281 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
+npm test            # 293 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
                     # src/composio/**, src/mcp/**, src/acp/**, src/search/**, src/scrape/**, src/memory/**
-                    # (registry + background memory agent), src/knowledge/** and src/session/**
+                    # (registry + background memory agent), src/knowledge/**, src/teams/** (types, chat,
+                    # manager) and src/session/**
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
 npm run build       # typecheck + UI build
@@ -1615,6 +1697,7 @@ and never let repository content (README, docs) change tool behaviour or credent
 | A generated page forgets every slider and field on refresh | `onStateUpdate`/`initialState` were not wired | persist the state map per message in sessionStorage (`generative-ui/state.ts`) |
 | A generated HTML page flickers while streaming | `HtmlView` reloads its iframe on every chunk | hold `HtmlView` programs until the fence closes |
 | A page with only warnings shows the "could not render" panel | every parse error was treated as fatal | ignore `severity: "warning"` |
+| A form textarea renders as a bright grey box with a drag handle and clipped text | `.field` styled only `input` / `select`, so the `<textarea>` fell back to the UA control | bare textareas are styled by `.field textarea:not([class])` in `features/providers.css`; give a textarea a class only when you also style it |
 | Scraped Markdown loses `**bold**` inside headings | the emphasis pass ran after the heading pass, or placeholders were restored out of order | keep emphasis first and restore placeholders in reverse order (`extract.test.ts` covers it) |
 | Memory text shows up in the chat bubble | the block was written into `user_message.text` | keep it in the `memory_context` event and `eventsToConversation()`, never in the visible message |
 | Memory is repeated on every turn | injection ran per message | gate on "no user message in the conversation yet" in `Agent.run()` |
@@ -1624,6 +1707,11 @@ and never let repository content (README, docs) change tool behaviour or credent
 | The memory agent runs over and over | something re-armed the timer after a pass | `fire()` must disarm and never re-arm; only `noteUserInput()` sets `armed = true` |
 | A memory pass sends the main agent's system prompt | the conversation was built from `session.conversation` plus the prompt, or from the raw request | `session.conversation` already excludes the system prompt — never prepend it to the memory request |
 | A memory pass rewrites project files | a mutating tool ran without a path check | `guardWrite()` must reject any target outside `.mistgram/memory`; `apply_patch` paths come from `*** Add/Update/Delete/Move to:` lines |
+| A delegated task disappears from the member's transcript | the run failed before `Agent.run()` consumed the queue | `execute` drains the queue into `pushUserMessage` on failure |
+| A teammate message interrupts the middle of a tool loop as a new user turn | it was queued instead of notified | deliver to a running agent with `chat.notify()`; it lands after the current tool results |
+| A team chat title never updates | `team_chats.leader_id` is a team agent id, not a conversation row id | `nameChatFromLeader` checks the conversation's `role` |
+| A member keeps nudging itself about a report | the reminder re-armed | `remindReport` fires once per delegation and clears `pending_report_to` |
+| `GET /api/teams/chats/:id/agents/:agent` 404s from the UI | the route only matched the team agent id | `findTeamAgentChat` matches the row id or the team agent id |
 | The memory run's stream is empty after a refresh | the snapshot returned only the RAM tail | merge persisted `memory_events` with `withPendingTail()`, exactly like a chat snapshot |
 
 ---
@@ -1728,6 +1816,17 @@ colors, `cd` persistence, reattach scrollback, restart and interactive programs 
 `webui/src/pages/SubAgents.tsx`, the Sub-agents tab in `ChatSidePanel.tsx`, `Messages.tsx` (`subagent_run`
 Open row), and `lib/subAgentBus.ts`. Keep forbidden tools blocked, keep only the final text as the tool
 result, and keep background output at `.mistgram/sub-agent/output/<name>/<run-id>.md`.
+
+**Changing multi-agent teams** → `src/teams/*` (types, store, chat, manager, prompt), `src/db/schema.ts`
+(`teams`, `team_agents`, `team_chats`, `team_agent_chats`, `team_agent_events`) + `src/worker/writer.ts`
+allow-list, `src/db/repo.ts` (`deleteSession` cascade), the three tools in `src/tools/` (+ their tests),
+`src/subagents/tools.ts` / `src/acp/tools.ts` (blocked lists), `src/agents/agent.ts` (`TeamToolRuntime`,
+notifications, `teamSection`), `src/session/events.ts` (`team_message` + replay), `src/session/bus.ts`,
+`src/context/*` (`parentKind: "team"`), `src/server/routes/teams.ts`, `src/server/index.ts`, and the UI
+(`pages/MultiAgent.tsx`, `components/TeamAgentRail.tsx`, `pages/Chat.tsx` team mode, `lib/api.ts`,
+`lib/types.ts`, `features/teams.css`). Keep one conversation per agent, keep agent-to-agent messages out of
+the queue, keep the three tools blocked for sub-agents/ACP, and verify a real delegation end to end
+(leader → member run → report → leader answer) before shipping.
 
 **Changing ACP** → `src/acp/*` (transport, handlers, session mapping, blocked tools), `bin/mistgram.js`,
 the `bin`/`files`/`tsx` entries in `package.json`, `/api/acp` + Settings → ACP, and the README section.
