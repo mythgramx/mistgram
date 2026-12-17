@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
+  Briefcase,
   Check,
   Crown,
   Loader2,
@@ -18,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../lib/api.ts";
-import type { Team, TeamAgentDraft, TeamAgentRole, TeamsResponse } from "../lib/types.ts";
+import type { Ceo, CeoDraft, Team, TeamAgentDraft, TeamAgentRole, TeamsResponse } from "../lib/types.ts";
 
 interface DraftAgent {
   key: string;
@@ -185,6 +186,15 @@ export function MultiAgentPage() {
   const [deleteTarget, setDeleteTarget] = useState<Team | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [ceos, setCeos] = useState<Ceo[]>([]);
+  const [ceoDraft, setCeoDraft] = useState<CeoDraft | null>(null);
+  const [ceoBusy, setCeoBusy] = useState(false);
+  const [ceoError, setCeoError] = useState<string | null>(null);
+  const [ceoMenuId, setCeoMenuId] = useState<string | null>(null);
+  const [ceoChatBusy, setCeoChatBusy] = useState<string | null>(null);
+  const [ceoDeleteTarget, setCeoDeleteTarget] = useState<Ceo | null>(null);
+  const [ceoDeleteBusy, setCeoDeleteBusy] = useState(false);
+  const [ceoDeleteError, setCeoDeleteError] = useState<string | null>(null);
   const noticeTimer = useRef<number | null>(null);
 
   const flash = useCallback((message: string) => {
@@ -195,7 +205,9 @@ export function MultiAgentPage() {
 
   const load = useCallback(async () => {
     try {
-      setData(await api.teams());
+      const [teams, ceoList] = await Promise.all([api.teams(), api.ceos()]);
+      setData(teams);
+      setCeos(ceoList.ceos);
       setError(null);
     } catch (err) {
       setError((err as Error).message);
@@ -212,14 +224,18 @@ export function MultiAgentPage() {
   }, [load]);
 
   useEffect(() => {
-    if (!menuId) return;
+    if (!menuId && !ceoMenuId) return;
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Element | null;
-      if (target?.closest(".team-card-menu-wrap")) return;
+      if (target?.closest(".team-card-menu-wrap") || target?.closest(".ceo-card-menu-wrap")) return;
       setMenuId(null);
+      setCeoMenuId(null);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuId(null);
+      if (event.key === "Escape") {
+        setMenuId(null);
+        setCeoMenuId(null);
+      }
     };
     window.addEventListener("pointerdown", onPointer);
     window.addEventListener("keydown", onKey);
@@ -227,18 +243,20 @@ export function MultiAgentPage() {
       window.removeEventListener("pointerdown", onPointer);
       window.removeEventListener("keydown", onKey);
     };
-  }, [menuId]);
+  }, [menuId, ceoMenuId]);
 
   useEffect(() => {
-    if (!draft && !deleteTarget) return;
+    if (!draft && !deleteTarget && !ceoDraft && !ceoDeleteTarget) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       if (draft && !draftBusy) setDraft(null);
       if (deleteTarget && !deleteBusy) setDeleteTarget(null);
+      if (ceoDraft && !ceoBusy) setCeoDraft(null);
+      if (ceoDeleteTarget && !ceoDeleteBusy) setCeoDeleteTarget(null);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [draft, draftBusy, deleteTarget, deleteBusy]);
+  }, [draft, draftBusy, deleteTarget, deleteBusy, ceoDraft, ceoBusy, ceoDeleteTarget, ceoDeleteBusy]);
 
   const teams = data?.teams ?? [];
   const filtered = useMemo(() => {
@@ -337,6 +355,92 @@ export function MultiAgentPage() {
     }
   };
 
+  const emptyCeoDraft = (): CeoDraft => ({
+    name: "",
+    description: "",
+    systemPrompt: "",
+    logo: null,
+    teamIds: [],
+  });
+
+  const ceoDraftFromCeo = (ceo: Ceo): CeoDraft => ({
+    id: ceo.id,
+    name: ceo.name,
+    description: ceo.description,
+    systemPrompt: ceo.systemPrompt,
+    logo: ceo.logo,
+    teamIds: ceo.teams.map((team) => team.id),
+  });
+
+  const updateCeoDraft = (patch: Partial<CeoDraft>) =>
+    setCeoDraft((current) => (current ? { ...current, ...patch } : current));
+
+  const toggleCeoTeam = (teamId: string) =>
+    setCeoDraft((current) =>
+      current
+        ? {
+            ...current,
+            teamIds: current.teamIds.includes(teamId)
+              ? current.teamIds.filter((id) => id !== teamId)
+              : [...current.teamIds, teamId],
+          }
+        : current,
+    );
+
+  const saveCeo = async () => {
+    if (!ceoDraft) return;
+    setCeoBusy(true);
+    setCeoError(null);
+    const body = {
+      name: ceoDraft.name,
+      description: ceoDraft.description,
+      systemPrompt: ceoDraft.systemPrompt,
+      logo: ceoDraft.logo,
+      teamIds: ceoDraft.teamIds,
+    };
+    try {
+      if (ceoDraft.id) await api.updateCeo(ceoDraft.id, body);
+      else await api.createCeo(body);
+      setCeoDraft(null);
+      await load();
+      flash(ceoDraft.id ? "CEO agent updated." : "CEO agent created.");
+    } catch (err) {
+      setCeoError((err as Error).message);
+    } finally {
+      setCeoBusy(false);
+    }
+  };
+
+  const openCeoChat = async (ceo: Ceo) => {
+    setCeoMenuId(null);
+    setError(null);
+    setCeoChatBusy(ceo.id);
+    try {
+      const view = await api.createCeoChat(ceo.id);
+      navigate(`/chat/session=${view.session.id}`);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setCeoChatBusy(null);
+    }
+  };
+
+  const confirmCeoDelete = async () => {
+    if (!ceoDeleteTarget) return;
+    setCeoDeleteBusy(true);
+    setCeoDeleteError(null);
+    try {
+      await api.deleteCeo(ceoDeleteTarget.id);
+      setCeoDeleteTarget(null);
+      await load();
+      flash("CEO agent deleted.");
+    } catch (err) {
+      setCeoDeleteError((err as Error).message);
+    } finally {
+      setCeoDeleteBusy(false);
+    }
+  };
+
   const updateDraft = (patch: Partial<Draft>) => setDraft((current) => (current ? { ...current, ...patch } : current));
   const updateAgent = (key: string, patch: Partial<DraftAgent>) =>
     setDraft((current) =>
@@ -368,13 +472,22 @@ export function MultiAgentPage() {
         <div className="teams-inner">
           <div className="settings-page-head">
             <div>
-              <h2>Teams</h2>
+              <h2>Multi-agent</h2>
               <p>
-                Every team runs on the model and settings of your main agent. Open a chat to talk to the leader or any
-                member directly — each agent keeps its own context and tool access.
+                Build teams with a leader and specialised members, then let a CEO agent coordinate several teams at
+                once. Every agent keeps its own context and tool access.
               </p>
             </div>
             <div className="skills-actions">
+              <button
+                className="btn"
+                onClick={() => {
+                  setCeoError(null);
+                  setCeoDraft(emptyCeoDraft());
+                }}
+              >
+                <Briefcase size={15} /> Create CEO
+              </button>
               <button
                 className="btn primary"
                 onClick={() => {
@@ -397,6 +510,154 @@ export function MultiAgentPage() {
               </button>
             </div>
           )}
+
+          <section className="ceo-section" aria-label="CEO agents">
+            <div className="ceo-section-head">
+              <div>
+                <h3>CEO agents</h3>
+                <p>
+                  A CEO gives tasks to the leaders of the teams it controls. Each leader still splits the work among
+                  its own members and reports back to the CEO.
+                </p>
+              </div>
+            </div>
+
+            {ceos.length === 0 ? (
+              <div className="ceo-empty">
+                <span className="ceo-empty-icon" aria-hidden="true">
+                  <Briefcase size={18} />
+                </span>
+                <div className="ceo-empty-copy">
+                  <strong>No CEO agents yet</strong>
+                  <span>Create one to run several teams from a single chat.</span>
+                </div>
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setCeoError(null);
+                    setCeoDraft(emptyCeoDraft());
+                  }}
+                >
+                  <Plus size={14} /> Create CEO
+                </button>
+              </div>
+            ) : (
+              <div className="ceo-grid">
+                {ceos.map((ceo) => (
+                  <article className="ceo-card" key={ceo.id}>
+                    <div className="ceo-card-head">
+                      {ceo.logo ? (
+                        <img className="ceo-card-logo" src={ceo.logo} width={40} height={40} alt="" loading="lazy" />
+                      ) : (
+                        <span className="ceo-card-logo fallback" aria-hidden="true">
+                          {initials(ceo.name)}
+                        </span>
+                      )}
+                      <div className="ceo-card-title">
+                        <div className="ceo-card-name-row">
+                          <strong title={ceo.name}>{ceo.name}</strong>
+                          <span className="badge ok">ceo</span>
+                        </div>
+                        <span className="ceo-card-sub">
+                          {ceo.teams.length} team{ceo.teams.length === 1 ? "" : "s"} ·{" "}
+                          {ceo.teams.reduce((count, team) => count + team.agents.length, 0)} agents
+                        </span>
+                      </div>
+                      <div className="ceo-card-menu-wrap">
+                        <button
+                          type="button"
+                          className={`icon-btn${ceoMenuId === ceo.id ? " active" : ""}`}
+                          aria-haspopup="menu"
+                          aria-expanded={ceoMenuId === ceo.id}
+                          aria-label={`Options for ${ceo.name}`}
+                          onClick={() => setCeoMenuId((current) => (current === ceo.id ? null : ceo.id))}
+                        >
+                          <MoreHorizontal size={16} />
+                        </button>
+                        {ceoMenuId === ceo.id && (
+                          <div className="team-card-menu" role="menu">
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setCeoMenuId(null);
+                                setCeoError(null);
+                                setCeoDraft(ceoDraftFromCeo(ceo));
+                              }}
+                            >
+                              <Pencil size={14} /> Edit CEO
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => void openCeoChat(ceo)}
+                              disabled={ceoChatBusy === ceo.id}
+                            >
+                              <MessageSquare size={14} /> Open chat
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="danger"
+                              onClick={() => {
+                                setCeoMenuId(null);
+                                setCeoDeleteError(null);
+                                setCeoDeleteTarget(ceo);
+                              }}
+                            >
+                              <Trash2 size={14} /> Delete CEO
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <p className="ceo-card-desc">{ceo.description || "No description"}</p>
+
+                    <div className="ceo-card-teams">
+                      {ceo.teams.map((team) => (
+                        <span className="team-chip" key={team.id} title={team.description}>
+                          <Users size={11} /> {team.name}
+                        </span>
+                      ))}
+                      {ceo.teams.length === 0 && <span className="ceo-card-note">No teams selected</span>}
+                    </div>
+
+                    <div className="ceo-card-actions">
+                      <button
+                        type="button"
+                        className="btn primary"
+                        onClick={() => void openCeoChat(ceo)}
+                        disabled={ceoChatBusy === ceo.id || ceo.teams.length === 0}
+                        title={ceo.teams.length ? "Start a new chat with this CEO" : "Select at least one team first"}
+                      >
+                        {ceoChatBusy === ceo.id ? <Loader2 size={14} className="spin" /> : <MessageSquare size={14} />}
+                        Open chat
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setCeoError(null);
+                          setCeoDraft(ceoDraftFromCeo(ceo));
+                        }}
+                      >
+                        <Pencil size={14} /> Edit
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <div className="teams-section-head">
+            <h3>Teams</h3>
+            <p>
+              Every team runs on the model and settings of your main agent. Open a chat to talk to the leader or any
+              member directly — each agent keeps its own context and tool access.
+            </p>
+          </div>
 
           <div className="settings-summary">
             <div className="settings-summary-item">
@@ -785,6 +1046,160 @@ export function MultiAgentPage() {
           </div>
         </div>
       )}
+      {ceoDraft && (
+        <div className="confirm-overlay" onClick={() => !ceoBusy && setCeoDraft(null)}>
+          <div
+            className="confirm-dialog team-dialog ceo-dialog"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={ceoDraft.id ? "Edit CEO agent" : "New CEO agent"}
+          >
+            <div className="details-head">
+              <div>
+                <div className="confirm-title">{ceoDraft.id ? "Edit CEO agent" : "New CEO agent"}</div>
+                <div className="details-subtitle">
+                  The CEO gives tasks to team leaders. Each leader keeps running its own members.
+                </div>
+              </div>
+              <button className="icon-btn" onClick={() => setCeoDraft(null)} disabled={ceoBusy} title="Close">
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="team-dialog-body">
+              <section className="team-dialog-section">
+                <h3>CEO agent</h3>
+                <div className="team-dialog-team-head">
+                  <LogoPicker
+                    logo={ceoDraft.logo}
+                    name={ceoDraft.name}
+                    size={52}
+                    onChange={(logo) => updateCeoDraft({ logo })}
+                    disabled={ceoBusy}
+                  />
+                  <div className="team-dialog-fields">
+                    <label className="field">
+                      <span>Name</span>
+                      <input
+                        autoFocus
+                        value={ceoDraft.name}
+                        onChange={(event) => updateCeoDraft({ name: event.target.value })}
+                        placeholder="Nova"
+                        disabled={ceoBusy}
+                      />
+                    </label>
+                    <label className="field">
+                      <span>Description</span>
+                      <input
+                        value={ceoDraft.description}
+                        onChange={(event) => updateCeoDraft({ description: event.target.value })}
+                        placeholder="Coordinates every team and reports to the user"
+                        disabled={ceoBusy}
+                      />
+                    </label>
+                  </div>
+                </div>
+                <label className="field">
+                  <span>System prompt</span>
+                  <textarea
+                    rows={6}
+                    value={ceoDraft.systemPrompt}
+                    onChange={(event) => updateCeoDraft({ systemPrompt: event.target.value })}
+                    placeholder="You are the CEO. Decide which team handles which part of the request, delegate with delegate_task_or_send_message, and report the combined result to the user."
+                    disabled={ceoBusy}
+                  />
+                </label>
+              </section>
+
+              <section className="team-dialog-section">
+                <div className="team-dialog-section-head">
+                  <h3>Teams</h3>
+                  <span className="ceo-team-count">
+                    {ceoDraft.teamIds.length} selected
+                  </span>
+                </div>
+                {teams.length === 0 ? (
+                  <div className="hint">
+                    Create a multi-agent team first — a CEO needs at least one team to delegate to.
+                  </div>
+                ) : (
+                  <div className="ceo-team-list" role="group" aria-label="Teams this CEO controls">
+                    {teams.map((team) => {
+                      const checked = ceoDraft.teamIds.includes(team.id);
+                      return (
+                        <label key={team.id} className={`ceo-team-option${checked ? " selected" : ""}`}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleCeoTeam(team.id)}
+                            disabled={ceoBusy}
+                          />
+                          {team.logo ? (
+                            <img className="ceo-team-logo" src={team.logo} width={28} height={28} alt="" loading="lazy" />
+                          ) : (
+                            <span className="ceo-team-logo fallback" aria-hidden="true">
+                              {initials(team.name)}
+                            </span>
+                          )}
+                          <span className="ceo-team-copy">
+                            <span className="ceo-team-name">{team.name}</span>
+                            <span className="ceo-team-meta">
+                              {team.agents.length} agent{team.agents.length === 1 ? "" : "s"} · leader{" "}
+                              {team.leader?.name ?? "—"}
+                            </span>
+                          </span>
+                          {checked && <Check size={14} className="ceo-team-check" aria-hidden="true" />}
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+                {ceoDraft.teamIds.length === 0 && teams.length > 0 && (
+                  <div className="hint">Select at least one team.</div>
+                )}
+              </section>
+
+              {ceoError && <div className="error-box">{ceoError}</div>}
+            </div>
+
+            <div className="confirm-actions">
+              <button className="btn" onClick={() => setCeoDraft(null)} disabled={ceoBusy}>
+                Cancel
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => void saveCeo()}
+                disabled={ceoBusy || ceoDraft.teamIds.length === 0}
+              >
+                {ceoBusy ? "Saving…" : ceoDraft.id ? "Save CEO" : "Create CEO"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {ceoDeleteTarget && (
+        <div className="confirm-overlay" onClick={() => !ceoDeleteBusy && setCeoDeleteTarget(null)}>
+          <div className="confirm-dialog" onClick={(event) => event.stopPropagation()}>
+            <div className="confirm-title">Delete CEO agent?</div>
+            <div className="confirm-text">
+              “{ceoDeleteTarget.name}” and every chat started with it will be permanently deleted. The teams it
+              coordinates are kept.
+            </div>
+            {ceoDeleteError && <div className="error-box">{ceoDeleteError}</div>}
+            <div className="confirm-actions">
+              <button className="btn" onClick={() => setCeoDeleteTarget(null)} disabled={ceoDeleteBusy}>
+                Cancel
+              </button>
+              <button className="btn danger" onClick={() => void confirmCeoDelete()} disabled={ceoDeleteBusy}>
+                {ceoDeleteBusy ? "Deleting…" : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

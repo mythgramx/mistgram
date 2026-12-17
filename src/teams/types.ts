@@ -1,5 +1,11 @@
 export type TeamAgentRole = "leader" | "member";
 
+/**
+ * Who a conversation belongs to. A team chat has a leader and its members; a CEO chat adds the
+ * CEO on top, whose delegation targets are the leaders of the teams it controls.
+ */
+export type TeamChatAgentRole = TeamAgentRole | "ceo";
+
 /** Live status of one agent conversation inside a team chat. */
 export type TeamAgentStatus = "idle" | "running" | "error" | "aborted" | "interrupted";
 
@@ -46,7 +52,7 @@ export interface TeamAgentChatRecord {
   id: string;
   chatId: string;
   agentId: string;
-  role: TeamAgentRole;
+  role: TeamChatAgentRole;
   status: TeamAgentStatus;
   workspace: string;
   providerId: string | null;
@@ -69,14 +75,18 @@ export interface TeamAgentChatRecord {
 
 /** One row of the team roster as the UI and the team tools see it. */
 export interface TeamAgentSummary {
-  /** Team agent id (`agent_…`), stable for the life of the team. */
+  /** Team agent id (`agent_…`) or the CEO id (`ceo_…`), stable for the life of the team. */
   agentId: string;
   /** Per-chat conversation id (`tchat_…`). */
   chatAgentId: string;
   name: string;
-  role: TeamAgentRole;
+  role: TeamChatAgentRole;
   description: string;
   logo: string | null;
+  /** Team this agent belongs to. Null for the CEO, whose scope is the whole organisation. */
+  teamId: string | null;
+  teamName: string | null;
+  teamLogo: string | null;
   status: TeamAgentStatus;
   running: boolean;
   pendingTask: boolean;
@@ -97,9 +107,14 @@ export interface TeamAgentInput {
 
 export interface TeamChatView {
   session: Record<string, unknown>;
-  team: TeamView;
-  chat: TeamChatRecord;
+  chat: TeamChatRecord | CeoChatRecord;
   agents: TeamAgentSummary[];
+  /** Set on a team chat. */
+  team?: TeamView | null;
+  /** Set on a CEO chat: the agent that coordinates the selected teams. */
+  ceo?: CeoRecord | null;
+  /** Set on a CEO chat: every team the CEO controls, in selection order. */
+  teams?: TeamView[];
 }
 
 /** Delivered message between two agents of one team. */
@@ -115,11 +130,45 @@ export interface TeamToolRuntime {
   chatId: string;
   agentId: string;
   agentName: string;
-  role: TeamAgentRole;
+  role: TeamChatAgentRole;
+  /** Team name for a team chat, organisation label for a CEO chat. */
   teamName: string;
   roster(): Promise<TeamAgentSummary[]>;
   statuses(agentIds: string[]): Promise<TeamAgentSummary[]>;
   deliver(messages: { agent_id: string; message: string }[]): Promise<TeamDelivery[]>;
+}
+
+// ---- CEO -----------------------------------------------------------------
+
+/**
+ * A CEO agent coordinates whole teams: its delegation targets are the leaders of the teams it
+ * was given, and each leader keeps running its own members exactly as in a team chat.
+ */
+export interface CeoRecord {
+  id: string;
+  name: string;
+  description: string;
+  systemPrompt: string;
+  logo: string | null;
+  createdAt: number;
+  updatedAt: number;
+  /** Teams this CEO controls, in selection order. */
+  teams: TeamView[];
+}
+
+export interface CeoInput {
+  name: string;
+  description: string;
+  systemPrompt: string;
+  logo?: string | null;
+  teamIds: string[];
+}
+
+export interface CeoChatRecord {
+  id: string;
+  ceoId: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 /** Tools only a team agent may call. They are never offered outside a team run. */
@@ -222,6 +271,53 @@ export function normalizeTeamAgents(raw: unknown): TeamAgentInput[] {
   return [leaders[0], ...agents.filter((agent) => agent.role === "member")];
 }
 
+// ---- CEO input -----------------------------------------------------------
+
+export function normalizeCeoName(value: unknown): string {
+  const name = text(value).replace(/\s+/g, " ");
+  if (!name) throw new Error("Give the CEO agent a name.");
+  if (name.length > TEAM_NAME_MAX) throw new Error(`The CEO name must be ${TEAM_NAME_MAX} characters or fewer.`);
+  return name;
+}
+
+export function normalizeCeoDescription(value: unknown): string {
+  const description = text(value).replace(/[ \t]+/g, " ");
+  if (!description) throw new Error("Describe what this CEO agent is responsible for.");
+  if (description.length > TEAM_DESCRIPTION_MAX) {
+    throw new Error(`The CEO description must be ${TEAM_DESCRIPTION_MAX} characters or fewer.`);
+  }
+  return description;
+}
+
+export function normalizeCeoPrompt(value: unknown): string {
+  const prompt = text(value);
+  if (!prompt) throw new Error("Write a system prompt for the CEO agent.");
+  if (prompt.length > TEAM_PROMPT_MAX) throw new Error("The CEO system prompt is too long.");
+  return prompt;
+}
+
+/** Teams a CEO controls: at least one, no duplicates, order preserved. */
+export function normalizeCeoTeamIds(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new Error("Select at least one multi-agent team for this CEO.");
+  const ids = [...new Set(value.map((entry) => (typeof entry === "string" ? entry.trim() : "")).filter(Boolean))];
+  if (!ids.length) throw new Error("Select at least one multi-agent team for this CEO.");
+  return ids;
+}
+
+/**
+ * Who answers whom. `down` means the sender hands work out (the recipient owes a report), `up`
+ * means the sender is reporting to whoever delegated to it, `peer` is plain communication.
+ */
+export function delegationDirection(
+  from: TeamChatAgentRole,
+  to: TeamChatAgentRole,
+): "down" | "up" | "peer" {
+  if (from === to) return "peer";
+  if (from === "ceo") return "down";
+  if (to === "ceo") return "up";
+  return from === "leader" && to === "member" ? "down" : "up";
+}
+
 /**
  * A delegated task counts as reported when the member messaged the leader after the delegation.
  * The reminder fires once: the manager clears `pendingReportTo` before nudging.
@@ -237,12 +333,16 @@ export function shouldRemindReport(input: {
 }
 
 /** The reminder sent to a member that finished a delegated task without reporting it. */
-export function reportReminder(leaderName: string, task: string | null): string {
+export function reportReminder(
+  delegatorName: string,
+  task: string | null,
+  delegatorLabel = "the team leader",
+): string {
   const clipped = task ? task.replace(/\s+/g, " ").trim().slice(0, 400) : "";
   return [
-    `[System] You finished the task delegated by the team leader (${leaderName}) without reporting back.`,
+    `[System] You finished the task delegated by ${delegatorLabel} (${delegatorName}) without reporting back.`,
     clipped ? `Task: ${clipped}` : "",
-    `Use delegate_task_or_send_message to send your result, findings and any blockers to the team leader (${leaderName}) now.`,
+    `Use delegate_task_or_send_message to send your result, findings and any blockers to ${delegatorLabel} (${delegatorName}) now.`,
   ]
     .filter(Boolean)
     .join("\n");

@@ -20,10 +20,13 @@ import { killSessionShells } from "../tools/index.ts";
 import { createLogger } from "../util/logger.ts";
 import { TeamAgentChat } from "./chat.ts";
 import {
+  createCeoChat,
   createTeamAgentChat,
   createTeamChat,
   ensureTeamsStore,
   findTeamAgentChat,
+  getCeo,
+  getCeoChat,
   getTeam,
   getTeamAgentChat,
   getTeamChat,
@@ -35,12 +38,15 @@ import {
   clearTeamAgentEvents,
 } from "./store.ts";
 import {
+  delegationDirection,
   reportReminder,
   shouldRemindReport,
+  type CeoRecord,
   type TeamAgentChatRecord,
   type TeamAgentRecord,
   type TeamAgentStatus,
   type TeamAgentSummary,
+  type TeamChatAgentRole,
   type TeamChatView,
   type TeamDelivery,
   type TeamToolRuntime,
@@ -55,11 +61,20 @@ interface RunState {
   promise: Promise<void>;
 }
 
+/** A resolved agent definition, independent of whether it comes from a team or a CEO record. */
+interface ResolvedAgent {
+  id: string;
+  name: string;
+  systemPrompt: string;
+  role: TeamChatAgentRole;
+}
+
 class TeamChatManager {
   private chats = new Map<string, TeamAgentChat>();
   /** One in-flight load per agent chat id: concurrent callers must share one object. */
   private loads = new Map<string, Promise<TeamAgentChat | null>>();
   private runs = new Map<string, RunState>();
+  private reportSweeps = new Map<string, ReturnType<typeof setTimeout>>();
   private flushTimer: NodeJS.Timeout | null = null;
   private lastPersistedStatus = new Map<string, string>();
 
@@ -119,18 +134,83 @@ class TeamChatManager {
     return view;
   }
 
+  /**
+   * Create a chat for a CEO agent: one conversation for the CEO plus the full roster of every team
+   * it controls, so the user can open any leader or member and read the work as it happens.
+   */
+  async createCeoChat(ceoId: string): Promise<TeamChatView> {
+    const ceo = await getCeo(ceoId);
+    if (!ceo) throw new Error("CEO agent not found.");
+    const teams = ceo.teams.filter((team) => team.leader);
+    if (!teams.length) {
+      throw new Error("Add a leader to at least one of this CEO's teams before starting a chat.");
+    }
+
+    const workspace = (await repo.getSetting("default_workspace")) ?? datadir.defaultWorkspace;
+    const providerId = await repo.getSetting("default_provider");
+    const modelId = await repo.getSetting("default_model");
+    let contextWindow: number | null = null;
+    if (providerId && modelId) {
+      const models = await getModels(providerId).catch(() => []);
+      contextWindow = models.find((model) => model.id === modelId)?.contextWindow ?? null;
+    }
+
+    const chatId = newTeamChatId();
+    const now = Date.now();
+    await db.exec(
+      `INSERT INTO sessions(id,title,workspace,status,provider_id,model_id,ceo_id,created_at,updated_at,last_seq,persisted_seq,context_window)
+       VALUES (?,?,?,?,?,?,?,?,?,0,0,?)`,
+      [chatId, "New chat", workspace, "idle", providerId, modelId, ceoId, now, now, contextWindow],
+    );
+    await createCeoChat({ chatId, ceoId });
+    await createTeamAgentChat({
+      chatId,
+      agentId: ceo.id,
+      role: "ceo",
+      workspace,
+      providerId,
+      modelId,
+      contextWindow,
+    });
+    for (const team of teams) {
+      for (const agent of team.agents) {
+        await createTeamAgentChat({
+          chatId,
+          agentId: agent.id,
+          role: agent.role,
+          workspace,
+          providerId,
+          modelId,
+          contextWindow,
+        });
+      }
+    }
+
+    publish({ type: "session_created", sessionId: chatId });
+    void this.broadcastList();
+    const view = await this.getChat(chatId);
+    if (!view) throw new Error("Could not create the multi-agent chat.");
+    return view;
+  }
+
   async getChat(chatId: string): Promise<TeamChatView | null> {
-    const [chat, row] = await Promise.all([getTeamChat(chatId), repo.getSession(chatId)]);
-    if (!chat || !row) return null;
-    const team = await getTeam(chat.teamId);
-    if (!team) return null;
-    const agents = await this.roster(chatId, team);
-    return {
-      session: this.sessionMeta(row, agents),
-      team,
-      chat,
-      agents,
-    };
+    const row = await repo.getSession(chatId);
+    if (!row) return null;
+
+    const chat = await getTeamChat(chatId);
+    if (chat) {
+      const team = await getTeam(chat.teamId);
+      if (!team) return null;
+      const agents = await this.roster(chatId);
+      return { session: this.sessionMeta(row, agents), team, chat, agents };
+    }
+
+    const ceoChat = await getCeoChat(chatId);
+    if (!ceoChat) return null;
+    const ceo = await getCeo(ceoChat.ceoId);
+    if (!ceo) return null;
+    const agents = await this.roster(chatId);
+    return { session: this.sessionMeta(row, agents), ceo, teams: ceo.teams, chat: ceoChat, agents };
   }
 
   /** Session-shaped metadata so the existing chat UI can render a team chat unchanged. */
@@ -147,6 +227,7 @@ class TeamChatManager {
       modelId: row.model_id,
       customAgent: null,
       teamId: row.team_id ?? null,
+      ceoId: row.ceo_id ?? null,
       contextWindow: row.context_window,
       archived: row.archived === 1,
       createdAt: row.created_at,
@@ -166,15 +247,81 @@ class TeamChatManager {
     };
   }
 
-  async roster(chatId: string, knownTeam?: TeamView): Promise<TeamAgentSummary[]> {
-    const [chat, agentChats] = await Promise.all([getTeamChat(chatId), listTeamAgentChats(chatId)]);
-    const team = knownTeam ?? (chat ? await getTeam(chat.teamId) : null);
-    if (!chat || !team) return [];
+  /**
+   * Who an agent may talk to.
+   *
+   * A team chat exposes the whole team. A CEO chat is scoped by the caller: the CEO sees the
+   * leaders of the teams it controls, while a leader or member only sees its own team. Without a
+   * caller id the roster is the full organisation, which is what the UI renders.
+   */
+  async roster(chatId: string, forAgentId?: string): Promise<TeamAgentSummary[]> {
+    const agentChats = await listTeamAgentChats(chatId);
     const byAgent = new Map(agentChats.map((agentChat) => [agentChat.agentId, agentChat]));
-    return team.agents.map((agent) => this.summary(agent, byAgent.get(agent.id) ?? null));
+
+    const teamChat = await getTeamChat(chatId);
+    if (teamChat) {
+      const team = await getTeam(teamChat.teamId);
+      if (!team) return [];
+      return team.agents.map((agent) => this.summary(agent, byAgent.get(agent.id) ?? null, team));
+    }
+
+    const ceoChat = await getCeoChat(chatId);
+    if (!ceoChat) return [];
+    const ceo = await getCeo(ceoChat.ceoId);
+    if (!ceo) return [];
+
+    if (!forAgentId) {
+      const everyone = ceo.teams.flatMap((team) =>
+        team.agents.map((agent) => this.summary(agent, byAgent.get(agent.id) ?? null, team)),
+      );
+      return [this.ceoSummary(ceo, byAgent.get(ceo.id) ?? null), ...everyone];
+    }
+
+    if (forAgentId === ceo.id) {
+      return ceo.teams.flatMap((team) => {
+        const leader = team.leader;
+        return leader ? [this.summary(leader, byAgent.get(leader.id) ?? null, team)] : [];
+      });
+    }
+
+    const owner = ceo.teams.find((team) => team.agents.some((agent) => agent.id === forAgentId));
+    if (!owner) return [];
+    const entries = owner.agents.map((agent) => this.summary(agent, byAgent.get(agent.id) ?? null, owner));
+    // A leader reports the combined result to the CEO that delegated to it, so the CEO stays
+    // reachable from the leader's roster.
+    if (owner.leader?.id === forAgentId) {
+      entries.push(this.ceoSummary(ceo, byAgent.get(ceo.id) ?? null));
+    }
+    return entries;
   }
 
-  private summary(agent: TeamAgentRecord, agentChat: TeamAgentChatRecord | null): TeamAgentSummary {
+  private ceoSummary(ceo: CeoRecord, agentChat: TeamAgentChatRecord | null): TeamAgentSummary {
+    const live = agentChat ? this.chats.get(agentChat.id) : null;
+    const status = (live?.status ?? agentChat?.status ?? "idle") as TeamAgentStatus;
+    return {
+      agentId: ceo.id,
+      chatAgentId: agentChat?.id ?? "",
+      name: ceo.name,
+      role: "ceo",
+      description: ceo.description,
+      logo: ceo.logo,
+      teamId: null,
+      teamName: null,
+      teamLogo: null,
+      status,
+      running: this.isRunning(agentChat?.id ?? ""),
+      pendingTask: Boolean(live?.pendingReportTo ?? agentChat?.pendingReportTo),
+      contextTokens: live?.contextTokens ?? agentChat?.contextTokens ?? 0,
+      contextWindow: live?.contextWindow ?? agentChat?.contextWindow ?? null,
+      updatedAt: live?.updatedAt ?? agentChat?.updatedAt ?? 0,
+    };
+  }
+
+  private summary(
+    agent: TeamAgentRecord,
+    agentChat: TeamAgentChatRecord | null,
+    team: TeamView | null,
+  ): TeamAgentSummary {
     const live = agentChat ? this.chats.get(agentChat.id) : null;
     const status = (live?.status ?? agentChat?.status ?? "idle") as TeamAgentStatus;
     return {
@@ -184,6 +331,9 @@ class TeamChatManager {
       role: agent.role,
       description: agent.description,
       logo: agent.logo,
+      teamId: team?.id ?? null,
+      teamName: team?.name ?? null,
+      teamLogo: team?.logo ?? null,
       status,
       running: this.isRunning(agentChat?.id ?? ""),
       pendingTask: Boolean(live?.pendingReportTo ?? agentChat?.pendingReportTo),
@@ -217,7 +367,7 @@ class TeamChatManager {
         "SELECT seq, type, data, ts FROM team_agent_events WHERE chat_agent_id = ? ORDER BY seq ASC LIMIT ?",
         [chatAgentId, EVENT_LIMIT],
       ),
-      this.agentRecord(row),
+      this.resolveAgent(row),
       listAttachedFiles(chatAgentId).catch(() => []),
     ]);
     const concurrent = this.chats.get(chatAgentId);
@@ -229,17 +379,48 @@ class TeamChatManager {
     return this.attach(chat);
   }
 
+  /** Label for prompts and tool output: the team name, or every team a CEO coordinates. */
   private async teamName(chat: TeamAgentChat): Promise<string> {
     const row = await getTeamChat(chat.chatId);
-    const team = row ? await getTeam(row.teamId) : null;
-    return team?.name ?? "team";
+    if (row) {
+      const team = await getTeam(row.teamId);
+      return team?.name ?? "team";
+    }
+    const ceoChat = await getCeoChat(chat.chatId);
+    const ceo = ceoChat ? await getCeo(ceoChat.ceoId) : null;
+    if (!ceo) return "team";
+    if (chat.role === "ceo") {
+      const names = ceo.teams.map((team) => team.name);
+      return names.length ? names.join(" + ") : ceo.name;
+    }
+    // A leader or member speaks for its own team, not for the whole organisation.
+    const roster = await this.roster(chat.chatId);
+    return roster.find((entry) => entry.chatAgentId === chat.id)?.teamName ?? ceo.name;
   }
 
-  private async agentRecord(row: Pick<TeamAgentChatRecord, "chatId" | "agentId">): Promise<TeamAgentRecord | null> {
-    const chat = await getTeamChat(row.chatId);
-    if (!chat) return null;
-    const team = await getTeam(chat.teamId);
-    return team?.agents.find((agent) => agent.id === row.agentId) ?? null;
+  /** Resolve the agent definition behind a conversation, from a team or from the CEO record. */
+  private async resolveAgent(
+    row: Pick<TeamAgentChatRecord, "chatId" | "agentId">,
+  ): Promise<ResolvedAgent | null> {
+    const teamChat = await getTeamChat(row.chatId);
+    if (teamChat) {
+      const team = await getTeam(teamChat.teamId);
+      const agent = team?.agents.find((entry) => entry.id === row.agentId);
+      return agent ? { id: agent.id, name: agent.name, systemPrompt: agent.systemPrompt, role: agent.role } : null;
+    }
+
+    const ceoChat = await getCeoChat(row.chatId);
+    if (!ceoChat) return null;
+    const ceo = await getCeo(ceoChat.ceoId);
+    if (!ceo) return null;
+    if (ceo.id === row.agentId) {
+      return { id: ceo.id, name: ceo.name, systemPrompt: ceo.systemPrompt, role: "ceo" };
+    }
+    for (const team of ceo.teams) {
+      const agent = team.agents.find((entry) => entry.id === row.agentId);
+      if (agent) return { id: agent.id, name: agent.name, systemPrompt: agent.systemPrompt, role: agent.role };
+    }
+    return null;
   }
 
   private attach(chat: TeamAgentChat): TeamAgentChat {
@@ -270,7 +451,7 @@ class TeamChatManager {
 
   private async resolveOptions(
     chat: TeamAgentChat,
-    agent: TeamAgentRecord,
+    agent: ResolvedAgent,
     teamName: string,
   ): Promise<AgentOptions> {
     const providerId = chat.providerId ?? (await repo.getSetting("default_provider"));
@@ -327,9 +508,10 @@ class TeamChatManager {
       agentName: chat.title,
       role: chat.role,
       teamName,
-      roster: () => this.roster(chat.chatId),
+      // Scoped to the caller: a CEO reaches the team leaders, a leader reaches its own members.
+      roster: () => this.roster(chat.chatId, chat.agentId),
       statuses: async (agentIds) => {
-        const roster = await this.roster(chat.chatId);
+        const roster = await this.roster(chat.chatId, chat.agentId);
         return roster.filter((agent) => agentIds.includes(agent.agentId));
       },
       deliver: (messages) => this.deliver(chat, messages),
@@ -363,7 +545,7 @@ class TeamChatManager {
     from: TeamAgentChat,
     messages: { agent_id: string; message: string }[],
   ): Promise<TeamDelivery[]> {
-    const roster = await this.roster(from.chatId);
+    const roster = await this.roster(from.chatId, from.agentId);
     const byAgentId = new Map(roster.map((agent) => [agent.agentId, agent]));
     const results: TeamDelivery[] = [];
 
@@ -375,7 +557,8 @@ class TeamChatManager {
       const targetChat = await this.getOrLoad(target.chatAgentId);
       if (!targetChat) throw new Error(`Team member ${target.name} has no conversation in this chat.`);
 
-      if (from.role === "leader" && target.role === "member") {
+      const direction = delegationDirection(from.role, target.role);
+      if (direction === "down") {
         targetChat.pendingReportTo = from.id;
         targetChat.pendingTask = message.message;
         targetChat.reportedSinceDelegate = false;
@@ -384,7 +567,7 @@ class TeamChatManager {
           pendingTask: message.message,
         }).catch(() => {});
       }
-      if (target.role === "leader" && from.role === "member") {
+      if (direction === "up") {
         from.pendingReportTo = null;
         from.pendingTask = null;
         from.reportedSinceDelegate = true;
@@ -409,6 +592,7 @@ class TeamChatManager {
     const promise = this.execute(chat).finally(() => {
       this.runs.delete(chat.id);
       void this.syncSessionStatus(chat.chatId);
+      this.scheduleReportSweep(chat.chatId);
     });
     this.runs.set(chat.id, { promise });
     promise.catch((err) => log.error(`team agent ${chat.id} crashed: ${(err as Error).message}`));
@@ -416,7 +600,7 @@ class TeamChatManager {
 
   private async execute(chat: TeamAgentChat): Promise<void> {
     try {
-      const agent = await this.agentRecord(chat);
+      const agent = await this.resolveAgent(chat);
       if (!agent) throw new Error("This agent was removed from the team.");
       const teamName = await this.teamName(chat);
       while (true) {
@@ -459,9 +643,12 @@ class TeamChatManager {
     }
   }
 
-  /** Once a member finishes a delegated task without reporting, nudge it one time. */
+  /**
+   * Once an agent finishes a delegated task without reporting, nudge it one time. This covers a
+   * member that never answered its leader and a leader that never answered the CEO.
+   */
   private async remindReport(chat: TeamAgentChat): Promise<boolean> {
-    if (chat.role !== "member") return false;
+    if (chat.role === "ceo") return false;
     if (
       !shouldRemindReport({
         pendingReportTo: chat.pendingReportTo,
@@ -471,19 +658,70 @@ class TeamChatManager {
     ) {
       return false;
     }
+    // While a subordinate is still working its report will restart this agent anyway.
+    if (await this.hasRunningSubordinate(chat)) return false;
     const roster = await this.roster(chat.chatId);
-    const leader = roster.find((entry) => entry.chatAgentId === chat.pendingReportTo);
+    const delegator = roster.find((entry) => entry.chatAgentId === chat.pendingReportTo);
     const task = chat.pendingTask;
     chat.pendingReportTo = null;
     chat.pendingTask = null;
     chat.reportedSinceDelegate = false;
     await updateTeamAgentChat(chat.id, { pendingReportTo: null, pendingTask: null }).catch(() => {});
-    chat.queueMessage(reportReminder(leader?.name ?? "the team leader", task), [], false, false);
+    chat.queueMessage(
+      reportReminder(
+        delegator?.name ?? "the team leader",
+        task,
+        delegator?.role === "ceo" ? "the CEO" : "the team leader",
+      ),
+      [],
+      false,
+      false,
+    );
     return true;
   }
 
+  /**
+   * A leader can end its turn while a member is still running, which postpones its report
+   * reminder. Whenever a run in a chat finishes, re-check the whole group once everything has
+   * settled so a delegator that owes a report is nudged instead of being stranded.
+   */
+  private scheduleReportSweep(chatId: string): void {
+    const existing = this.reportSweeps.get(chatId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      this.reportSweeps.delete(chatId);
+      void this.sweepReports(chatId).catch((err) =>
+        log.error(`report sweep failed for ${chatId}: ${(err as Error).message}`),
+      );
+    }, 1200);
+    timer.unref?.();
+    this.reportSweeps.set(chatId, timer);
+  }
+
+  private async sweepReports(chatId: string): Promise<void> {
+    const rows = await listTeamAgentChats(chatId);
+    for (const row of rows) {
+      if (!row.pendingReportTo || this.isRunning(row.id)) continue;
+      const live = await this.getOrLoad(row.id);
+      if (!live || live.reportedSinceDelegate) continue;
+      if (await this.remindReport(live)) return;
+    }
+  }
+
+  /** True when someone this agent delegated to is still running. */
+  private async hasRunningSubordinate(chat: TeamAgentChat): Promise<boolean> {
+    if (chat.role === "member") return false;
+    const roster = await this.roster(chat.chatId);
+    const self = roster.find((entry) => entry.chatAgentId === chat.id);
+    return roster.some((entry) => {
+      if (!entry.chatAgentId || entry.chatAgentId === chat.id || !this.isRunning(entry.chatAgentId)) return false;
+      if (chat.role === "ceo") return entry.role === "leader";
+      return entry.role === "member" && entry.teamId === self?.teamId;
+    });
+  }
+
   private async nameChatFromLeader(chatId: string, agent: TeamAgentChatRecord, text: string) {
-    if (agent.role !== "leader") return;
+    if (agent.role !== "leader" && agent.role !== "ceo") return;
     const row = await repo.getSession(chatId);
     if (!row || row.title !== "New chat") return;
     const title = text.replace(/\s+/g, " ").trim().slice(0, 70) || "New chat";
@@ -616,6 +854,8 @@ class TeamChatManager {
 
   async shutdown() {
     if (this.flushTimer) clearInterval(this.flushTimer);
+    for (const timer of this.reportSweeps.values()) clearTimeout(timer);
+    this.reportSweeps.clear();
     await this.flushAll();
     for (const chat of this.chats.values()) killSessionShells(chat.id);
   }

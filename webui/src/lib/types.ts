@@ -884,6 +884,8 @@ export interface KnowledgeFileDetail {
 // ---- multi-agent teams ---------------------------------------------------
 
 export type TeamAgentRole = "leader" | "member";
+/** A CEO chat adds the CEO above the team roles. */
+export type TeamChatAgentRole = TeamAgentRole | "ceo";
 export type TeamAgentStatus = "idle" | "running" | "error" | "aborted" | "interrupted";
 
 export interface TeamAgent {
@@ -922,9 +924,12 @@ export interface TeamAgentSummary {
   agentId: string;
   chatAgentId: string;
   name: string;
-  role: TeamAgentRole;
+  role: TeamChatAgentRole;
   description: string;
   logo: string | null;
+  teamId: string | null;
+  teamName: string | null;
+  teamLogo: string | null;
   status: TeamAgentStatus;
   running: boolean;
   pendingTask: boolean;
@@ -941,11 +946,47 @@ export interface TeamChatInfo {
   updatedAt: number;
 }
 
+export interface CeoChatInfo {
+  id: string;
+  ceoId: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** A team chat carries `team`; a CEO chat carries `ceo` and the `teams` it coordinates. */
 export interface TeamChatView {
   session: SessionMeta;
-  team: Team;
-  chat: TeamChatInfo;
+  chat: TeamChatInfo | CeoChatInfo;
   agents: TeamAgentSummary[];
+  team?: Team | null;
+  ceo?: Ceo | null;
+  teams?: Team[];
+}
+
+export interface Ceo {
+  id: string;
+  name: string;
+  description: string;
+  systemPrompt: string;
+  logo: string | null;
+  createdAt: number;
+  updatedAt: number;
+  teams: Team[];
+}
+
+export interface CeosResponse {
+  ceos: Ceo[];
+  count: number;
+}
+
+/** Payload used by the CEO create/edit dialog. */
+export interface CeoDraft {
+  id?: string;
+  name: string;
+  description: string;
+  systemPrompt: string;
+  logo: string | null;
+  teamIds: string[];
 }
 
 /** Payload used by the team create/edit dialog. */

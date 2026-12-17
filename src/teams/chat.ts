@@ -14,7 +14,7 @@ import type { AttachedFileRecord } from "../attachments/index.ts";
 import { newId } from "../util/ids.ts";
 import { createLogger } from "../util/logger.ts";
 import type { QueuedMessage } from "../session/session.ts";
-import type { TeamAgentChatRecord, TeamAgentRole, TeamAgentStatus } from "./types.ts";
+import type { TeamAgentChatRecord, TeamChatAgentRole, TeamAgentStatus } from "./types.ts";
 
 const log = createLogger("team-chat");
 const COALESCE_MS = 16;
@@ -39,7 +39,7 @@ export class TeamAgentChat {
   id: string;
   chatId: string;
   agentId: string;
-  role: TeamAgentRole;
+  role: TeamChatAgentRole;
   title: string;
   workspace: string;
   status: SessionStatus;

@@ -13,6 +13,9 @@ const ROSTER: TeamAgentSummary[] = [
     role: "leader",
     description: "Plans the work and reviews results.",
     logo: null,
+    teamId: "team_1",
+    teamName: "Product crew",
+    teamLogo: null,
     status: "idle",
     running: false,
     pendingTask: false,
@@ -27,6 +30,9 @@ const ROSTER: TeamAgentSummary[] = [
     role: "member",
     description: "Writes the documentation.",
     logo: null,
+    teamId: "team_1",
+    teamName: "Product crew",
+    teamLogo: null,
     status: "running",
     running: true,
     pendingTask: true,
@@ -64,7 +70,7 @@ test("list_agent_team_members prints ids, roles and descriptions", async () => {
   assert.notEqual(res.isError, true);
   assert.match(res.output, /Docs crew/);
   assert.match(res.output, /agent_leader/);
-  assert.match(res.output, /Ada \(leader\) · you/);
+  assert.match(res.output, /Ada \(leader of “Product crew”\) · you/);
   assert.match(res.output, /agent_writer/);
   assert.match(res.output, /Writes the documentation/);
   assert.equal(listAgentTeamMembersTool.readOnly, true);

@@ -29,6 +29,7 @@ import { mcpRouter } from "./routes/mcp.ts";
 import { acpRouter } from "./routes/acp.ts";
 import { memoryRouter } from "./routes/memory.ts";
 import { knowledgeRouter } from "./routes/knowledge.ts";
+import { ceosRouter } from "./routes/ceos.ts";
 import { teamsRouter } from "./routes/teams.ts";
 import { syncAcpConfig } from "../acp/store.ts";
 import { handleTerminalSocket } from "./terminal.ts";
@@ -175,6 +176,7 @@ async function main() {
   app.use("/api/memory", memoryRouter);
   app.use("/api/knowledge", knowledgeRouter);
   app.use("/api/teams", teamsRouter);
+  app.use("/api/ceos", ceosRouter);
 
   const webuiDist = join(datadir.root, "webui", "dist");
   if (existsSync(join(webuiDist, "index.html"))) {

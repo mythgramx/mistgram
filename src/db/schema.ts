@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   provider_id TEXT,
   model_id TEXT,
   custom_agent TEXT,
+  team_id TEXT,
+  ceo_id TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   last_seq INTEGER NOT NULL DEFAULT 0,
@@ -337,6 +339,34 @@ CREATE TABLE IF NOT EXISTS team_agent_chats (
 ) WITHOUT ROWID;
 
 CREATE INDEX IF NOT EXISTS idx_team_agent_chats_chat ON team_agent_chats(chat_id, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS ceo_agents (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  system_prompt TEXT NOT NULL DEFAULT '',
+  logo TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_ceo_agents_updated ON ceo_agents(updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS ceo_agent_teams (
+  ceo_id TEXT NOT NULL,
+  team_id TEXT NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (ceo_id, team_id)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS ceo_chats (
+  id TEXT PRIMARY KEY,
+  ceo_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_ceo_chats_ceo ON ceo_chats(ceo_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS team_agent_events (
   chat_agent_id TEXT NOT NULL,

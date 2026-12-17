@@ -10,6 +10,7 @@ export interface SessionRow {
   model_id: string | null;
   custom_agent: string | null;
   team_id?: string | null;
+  ceo_id?: string | null;
   created_at: number;
   updated_at: number;
   last_seq: number;
@@ -212,6 +213,7 @@ export const repo = {
       },
       { sql: "DELETE FROM team_agent_chats WHERE chat_id = ?", params: [id] },
       { sql: "DELETE FROM team_chats WHERE id = ?", params: [id] },
+      { sql: "DELETE FROM ceo_chats WHERE id = ?", params: [id] },
       { sql: "DELETE FROM sessions WHERE id = ?", params: [id] },
     ]);
   },

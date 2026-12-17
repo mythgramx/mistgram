@@ -66,7 +66,7 @@ test("a team chat gets one conversation per agent and no queue", async () => {
   const team = await seedTeam();
   const view = await teamChatManager.createChat(team.id);
 
-  assert.equal(view.team.id, team.id);
+  assert.equal(view.team?.id, team.id);
   assert.equal(view.session.teamId, team.id);
   assert.equal(view.session.status, "idle");
   assert.equal(view.agents.length, 3);

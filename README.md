@@ -34,6 +34,9 @@ when the tab closes, and the UI attaches to a live event stream with gap-free re
 - **Multi-agent teams.** Build unlimited teams of a leader plus any number of members, each with its own
   name, description and system prompt. The leader delegates with native tool calls, members work in
   parallel and report back, and every agent keeps its own context and transcript in one chat.
+- **CEO agents.** Put a CEO on top of several teams. It hands each part of a request to the right team
+  leader, the leaders split the work among their members, and the CEO combines every report into one
+  answer for you.
 - **SQLite ingest.** `node:sqlite` (no native build, never `better-sqlite3`), WAL, a worker-thread
   writer, coalesced delta chunks and a 2-second flush from a RAM buffer.
 - **ReAct loop, no iteration limit.** Thought → Action → Observation → repeat, until the task is done
@@ -260,6 +263,20 @@ presenters, and the connector and MCP connect helpers — are hidden from ACP se
   messages while working: a message for a busy agent is delivered after its current tool results
   instead of interrupting it.
 - You can talk to any member directly — useful for follow-ups that do not need the leader.
+
+### CEO agents
+
+- Open **Multi-agent**, choose **Create CEO**, then describe it (name, description, system prompt, logo)
+  and tick the teams it controls. It needs at least one team.
+- **Open chat** starts a CEO chat. The left rail shows the CEO and **only the team leaders**; open a
+  leader to drop its members down beneath it, so a large organisation stays readable.
+- Ask the CEO for something. It decides which team owns which part, delegates with
+  `delegate_task_or_send_message`, and each leader splits that task among its own members. The leaders
+  report to the CEO and the CEO answers you with the combined result.
+- The CEO only reaches team leaders, a leader only reaches its own members plus the CEO, and a member
+  only reaches its team — so work never jumps between teams by accident.
+- If a leader finishes without answering the CEO, it is nudged once, exactly like a member that forgets
+  to report to its leader. Deleting a CEO deletes its chats but keeps the teams.
 - Team chats behave like normal chats: they appear in the sidebar, stream live, survive a refresh, and
   can be archived, renamed, exported or deleted.
 
@@ -363,6 +380,9 @@ the client re-reads the snapshot. Result: refresh → instant history → live c
 | `GET` | `/api/teams/chats/:chatId/agents/:agentId/events` | SSE replay + live for one agent |
 | `POST` | `/api/teams/chats/:chatId/agents/:agentId/messages` | send a message to one agent |
 | `POST` | `/api/teams/chats/:chatId/agents/:agentId/abort` · `/clear` | abort / reset one agent |
+| `GET` · `POST` | `/api/ceos` | list / create a CEO agent |
+| `GET` · `PATCH` · `DELETE` | `/api/ceos/:id` | read / update / delete a CEO agent |
+| `POST` | `/api/ceos/:id/chats` | start a CEO chat over its teams |
 
 ## Tools
 

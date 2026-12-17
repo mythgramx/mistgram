@@ -46,6 +46,9 @@ import type {
   SlideProject,
   SlidesResponse,
   Snapshot,
+  Ceo,
+  CeoDraft,
+  CeosResponse,
   Team,
   TeamAgentDraft,
   TeamChatView,
@@ -150,6 +153,14 @@ export const api = {
   createTeamChat: (teamId: string) =>
     request<TeamChatView>(`/teams/${teamId}/chats`, { method: "POST" }),
   teamChat: (chatId: string) => request<TeamChatView>(`/teams/chats/${chatId}`),
+  ceos: () => request<CeosResponse>("/ceos"),
+  createCeo: (body: Omit<CeoDraft, "id">) =>
+    request<{ ceo: Ceo }>("/ceos", { method: "POST", body: JSON.stringify(body) }),
+  updateCeo: (id: string, body: Omit<CeoDraft, "id">) =>
+    request<{ ceo: Ceo }>(`/ceos/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteCeo: (id: string) => request<{ ok: boolean }>(`/ceos/${id}`, { method: "DELETE" }),
+  createCeoChat: (ceoId: string) =>
+    request<TeamChatView>(`/ceos/${ceoId}/chats`, { method: "POST" }),
   updateTeamChatSettings: (
     chatId: string,
     body: { workspace?: string; providerId?: string; modelId?: string; contextWindow?: number | null },

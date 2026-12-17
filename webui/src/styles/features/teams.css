@@ -578,3 +578,330 @@
     padding: 10px;
   }
 }
+
+/* ---- CEO agents ------------------------------------------------------- */
+
+.ceo-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ceo-section-head h3,
+.teams-section-head h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.ceo-section-head p,
+.teams-section-head p {
+  margin: 0;
+  max-width: 780px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.teams-section-head {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+}
+
+.ceo-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.ceo-empty-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.ceo-empty-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ceo-empty-copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.ceo-empty-copy span {
+  font-size: 11.5px;
+  color: var(--faint);
+}
+
+.ceo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+.ceo-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  min-width: 0;
+}
+
+.ceo-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ceo-card-logo {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  object-fit: cover;
+}
+
+.ceo-card-logo.fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ceo-card-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ceo-card-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ceo-card-name-row strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ceo-card-sub {
+  font-size: 11px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ceo-card-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ceo-card-teams {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ceo-card-note {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.ceo-card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.ceo-card-actions .btn {
+  flex: 1;
+  justify-content: center;
+}
+
+.ceo-card-menu-wrap {
+  position: relative;
+  flex: none;
+}
+
+/* ---- CEO dialog ------------------------------------------------------- */
+
+.ceo-dialog {
+  width: min(720px, calc(100vw - 32px));
+}
+
+.ceo-team-count {
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.ceo-team-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  padding: 2px;
+  overflow-y: auto;
+}
+
+.ceo-team-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.ceo-team-option:hover {
+  background: var(--hover);
+}
+
+.ceo-team-option.selected {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+}
+
+.ceo-team-option input {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  accent-color: var(--fg);
+  cursor: pointer;
+}
+
+.ceo-team-logo {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  object-fit: cover;
+}
+
+.ceo-team-logo.fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.ceo-team-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ceo-team-name {
+  font-size: 12.5px;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ceo-team-meta {
+  font-size: 10.5px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ceo-team-check {
+  flex: none;
+  color: #7ee0a8;
+}
+
+/* ---- CEO rail --------------------------------------------------------- */
+
+.team-rail-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.team-agent-row.nested {
+  padding-left: 20px;
+}
+
+.team-agent-chevron {
+  flex: none;
+  color: var(--faint);
+  transition: transform 0.15s ease;
+}
+
+.team-agent-chevron.open {
+  transform: rotate(90deg);
+}
+
+.ceo-badge {
+  border-color: var(--line-strong);
+}
+
+@media (max-width: 640px) {
+  .ceo-card {
+    padding: 12px;
+  }
+
+  .ceo-empty {
+    flex-wrap: wrap;
+  }
+
+  .ceo-empty .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .ceo-team-list {
+    max-height: 220px;
+  }
+}

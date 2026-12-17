@@ -63,7 +63,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + teams + session suite  (293 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + teams (incl. CEO) + session suite  (316 tests)
 npm run acp                     # ACP agent over stdio (same as `npx --yes mistgram`)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
@@ -220,11 +220,12 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   ├── memory/agent/          ← background memory agent: settings, prompt, ReAct runner, run buffer, per-chat idle timer
 │   ├── knowledge/index.ts     ← knowledge.json registry, entry folders + KNOWLEDGE.md guides, upload/docs/curl/text
 │   ├── teams/
-│   │   ├── types.ts           ← team/agent/chat records, normalizeTeamAgents, report reminder helpers
-│   │   ├── store.ts           ← SQLite teams/team_agents/team_chats/team_agent_chats/team_agent_events
+│   │   ├── types.ts           ← team/agent/CEO/chat records, normalizers, delegationDirection, report helpers
+│   │   ├── store.ts           ← SQLite teams/team_agents/team_chats/team_agent_chats/team_agent_events + ceo_*
 │   │   ├── chat.ts            ← TeamAgentChat: per-agent conversation, buffer, flush, notifications
-│   │   ├── manager.ts         ← teamChatManager: chats, runs, delegation, notifications, SSE snapshots
-│   │   └── prompt.ts          ← teamSection() appended to a team agent's system prompt
+│   │   ├── manager.ts         ← teamChatManager: team + CEO chats, runs, delegation, report sweep, SSE
+│   │   ├── prompt.ts          ← teamSection() appended to a team agent's or CEO's system prompt
+│   │   └── ceo.test.ts        ← CEO store, roster scoping, delegation hierarchy, reminder tests
 │   ├── todos/index.ts         ← per-session todo list store (.mistgram/todos/<sessionId>.json)
 │   ├── artifacts/index.ts     ← artifacts.json registry, save/list/show/update/delete, media rejection
 │   ├── slides/index.ts        ← slides.json registry, organize/manage slide projects, per-slide files
@@ -246,7 +247,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── terminal.ts        ← `/api/terminal` WebSocket bridge (input, resize, restart, output replay)
 │   │   ├── sse.ts             ← per-session SSE with replay (?after= / Last-Event-ID) + `reset`
 │   │   ├── fsutil.ts          ← directory listing / path validation helpers
-│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,mcp,memory,knowledge,teams,workspace,browser}.ts
+│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,mcp,memory,knowledge,teams,ceos,workspace,browser}.ts
 │   ├── util/
 │   │   ├── ids.ts             ← newId() (crypto, no modulo bias), 30-char session ids
 │   │   ├── async.ts           ← sleep, Mutex, mapLimit, withTimeout
@@ -1023,11 +1024,15 @@ own run log, its own timer and its own dashboard, and it never touches the main 
   events on `/api/ws` refresh it. The timer itself is only visible here.
 * **Settings → Memory** holds the on/off switch and the interval (Save interval). Nothing else configures it.
 
-### 6.17 Multi-agent teams (`src/teams/`)
+### 6.17 Multi-agent teams and CEO agents (`src/teams/`)
 
 A team is one leader plus unlimited members; each agent has a name, a description and its own system
 prompt. A team chat runs every agent as an independent conversation, so each keeps its own context,
 tools, usage and transcript, and the leader coordinates by delegating with native tool calls.
+
+A **CEO agent** sits above whole teams: its delegation targets are the leaders of the teams it was given,
+and each leader keeps running its own members exactly as in a team chat. The hierarchy is
+`user → CEO → team leaders → members`; every report travels back up the same chain.
 
 * **Storage.** SQLite tables `teams`, `team_agents`, `team_chats`, `team_agent_chats`, `team_agent_events`
   (`src/db/schema.ts`). A team chat is also a normal `sessions` row (`sessions.team_id`), so the sidebar,
@@ -1052,9 +1057,11 @@ tools, usage and transcript, and the leader coordinates by delegating with nativ
   unavailable, queued work, pending task) and `delegate_task_or_send_message` (one or many
   `{agent_id, message}` items). All three are in `SUB_AGENT_BLOCKED_TOOLS` and `ACP_BLOCKED_TOOLS`: only a
   team agent coordinates a team.
-* **Report contract.** A member that finishes a delegated task must report with the delegate tool. If it
+* **Report contract.** An agent that finishes a delegated task must report with the delegate tool. If it
   ends its turn without reporting, the manager nudges it exactly once per delegation
-  (`shouldRemindReport` / `reportReminder`) and never loops.
+  (`shouldRemindReport` / `reportReminder`) and never loops. The nudge is skipped while a subordinate is
+  still running, and `scheduleReportSweep()` re-checks the whole chat 1.2 s after any run ends so a
+  delegator that owed a report is never stranded when its last subordinate finishes afterwards.
 * **Prompt.** `teamSection()` (`src/teams/prompt.ts`) is appended to the agent's own system prompt with its
   name, role, team name, the three tools and role-specific rules (leader: split and combine; member: do the
   work and report). The persona stays user-authored.
@@ -1070,6 +1077,33 @@ tools, usage and transcript, and the leader coordinates by delegating with nativ
   (`TeamAgentRail.tsx`) lists leader and members with live status, and clicking one switches both the
   transcript and the SSE stream. Messages between agents render as a right-aligned `From <name>` bubble
   (`Messages.tsx` reads `fromName`). Styles live in `features/teams.css`.
+
+#### CEO agents (`/api/ceos`)
+
+* **Storage.** `ceo_agents` (name, description, system_prompt, logo), `ceo_agent_teams` (ceo → team, ordered)
+  and `ceo_chats` (a CEO chat id). A CEO chat is also a normal `sessions` row tagged with
+  `sessions.ceo_id`, and it reuses `team_agent_chats` / `team_agent_events` for every conversation, so the
+  RAM buffer, 2 s flush, snapshot, SSE replay, abort and refresh behaviour are the team contract unchanged.
+  The `role` column of `team_agent_chats` now accepts `ceo | leader | member` (`TeamChatAgentRole`).
+* **Roster scoping** (`teamChatManager.roster(chatId, forAgentId?)`). A team chat exposes its whole team.
+  In a CEO chat: the CEO sees **only the team leaders**, a leader sees **its own team plus the CEO** (it
+  must be able to report back), and a member sees its own team only. Without a caller id the roster is the
+  full organisation, which is what the UI renders.
+* **Delegation hierarchy** (`delegationDirection(from, to)` in `types.ts`): `ceo → leader` and
+  `leader → member` are `down` (the recipient owes a report), `leader → ceo` and `member → leader` are
+  `up` (the sender clears its own pending report), anything else is `peer`. `deliver()` refuses ids outside
+  the caller's roster, so a leader can never reach another team's members.
+* **Prompts.** `teamSection()` branches on `role`: a CEO is told to decide which team owns which part, to
+  delegate and to combine the reports; a leader is told to split, delegate and send the combined result
+  back to whoever delegated to it; a member does the work and reports.
+* **Routes.** `GET/POST /api/ceos`, `GET/PATCH/DELETE /api/ceos/:id`, `POST /api/ceos/:id/chats`. The chat
+  itself uses the existing `/api/teams/chats/:chatId…` endpoints, which are kind-agnostic.
+  `deleteCeo()` deletes its chats (sessions + events + conversations) and keeps the teams; deleting a team
+  only drops its `ceo_agent_teams` links.
+* **UI.** `/multi-agent` has a **Create CEO** button, a CEO card list (teams chips, Open chat, `…` menu) and
+  a CEO dialog (name, description, system prompt, logo, team multi-select with a live count). A CEO chat is
+  the normal `Chat` page with a `Briefcase` badge: the left rail lists the CEO, then **only the team
+  leaders**; opening a leader drops its members down beneath it (`TeamAgentRail.tsx`, `openTeams` state).
 
 ## 7. API reference
 
@@ -1091,6 +1125,18 @@ tools, usage and transcript, and the leader coordinates by delegating with nativ
 | `POST` | `/api/teams/chats/:chatId/agents/:agentId/messages` | `{text, attachments?}` → start or notify that agent |
 | `POST` | `/api/teams/chats/:chatId/agents/:agentId/abort` | abort only that agent |
 | `POST` | `/api/teams/chats/:chatId/agents/:agentId/clear` | reset one agent's transcript |
+
+### CEO agents
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/ceos` | `{ceos, count}` — every CEO with the teams it controls |
+| `POST` | `/api/ceos` | create `{name, description, systemPrompt, logo?, teamIds[]}` |
+| `GET` | `/api/ceos/:id` | one CEO with its teams |
+| `PATCH` | `/api/ceos/:id` | update name/description/systemPrompt/logo/teamIds |
+| `DELETE` | `/api/ceos/:id` | delete the CEO and every chat it started (teams are kept) |
+| `POST` | `/api/ceos/:id/chats` | start a CEO chat: one conversation per CEO, leader and member |
+| `GET/POST/…` | `/api/teams/chats/:chatId…` | the CEO chat itself uses the team chat endpoints |
 
 ### Sessions
 
@@ -1712,6 +1758,9 @@ and never let repository content (README, docs) change tool behaviour or credent
 | A team chat title never updates | `team_chats.leader_id` is a team agent id, not a conversation row id | `nameChatFromLeader` checks the conversation's `role` |
 | A member keeps nudging itself about a report | the reminder re-armed | `remindReport` fires once per delegation and clears `pending_report_to` |
 | `GET /api/teams/chats/:id/agents/:agent` 404s from the UI | the route only matched the team agent id | `findTeamAgentChat` matches the row id or the team agent id |
+| A leader reports "Atlas isn't listed as a delegateable team member" | its roster was scoped to its own team, so the CEO that delegated to it was unreachable | a leader's roster is its own team **plus the CEO**; `deliveryDirection("leader","ceo")` is `up` |
+| A leader never answers the CEO and no reminder fires | its reminder was skipped while a member was still running, and nothing re-checked afterwards | `scheduleReportSweep()` re-runs `remindReport` for every agent of the chat 1.2 s after any run ends |
+| A team leader row shows `pending` forever after the report | `summary()` used `live?.pendingReportTo ?? row.pendingReportTo`, so a cleared live value fell back to the stale row | keep the `??` only for genuinely missing live state; the sweep clears the row |
 | The memory run's stream is empty after a refresh | the snapshot returned only the RAM tail | merge persisted `memory_events` with `withPendingTail()`, exactly like a chat snapshot |
 
 ---
@@ -1816,6 +1865,14 @@ colors, `cd` persistence, reattach scrollback, restart and interactive programs 
 `webui/src/pages/SubAgents.tsx`, the Sub-agents tab in `ChatSidePanel.tsx`, `Messages.tsx` (`subagent_run`
 Open row), and `lib/subAgentBus.ts`. Keep forbidden tools blocked, keep only the final text as the tool
 result, and keep background output at `.mistgram/sub-agent/output/<name>/<run-id>.md`.
+
+**Changing CEO agents** → `src/teams/*` (`CeoRecord` + `delegationDirection` in `types.ts`, the `ceo_*` store
+functions, `createCeoChat` + `roster(chatId, forAgentId)` + `sweepReports` in `manager.ts`), the `ceo_agents`,
+`ceo_agent_teams`, `ceo_chats` tables and `sessions.ceo_id`, `src/server/routes/ceos.ts` + `src/server/index.ts`,
+`MultiAgent.tsx` (Create CEO dialog, CEO cards), `TeamAgentRail.tsx` (CEO → leaders → members dropdown),
+`Chat.tsx` (CEO badge) and `features/teams.css`. Keep the roster scoping (CEO → leaders, leader → own team +
+CEO, member → own team), keep the `down`/`up` bookkeeping in `deliver()`, keep every agent's conversation on
+the normal `TeamAgentChat` flush path, and run `npm test` plus `npm run build`.
 
 **Changing multi-agent teams** → `src/teams/*` (types, store, chat, manager, prompt), `src/db/schema.ts`
 (`teams`, `team_agents`, `team_chats`, `team_agent_chats`, `team_agent_events`) + `src/worker/writer.ts`

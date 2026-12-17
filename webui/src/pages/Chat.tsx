@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Files, History, Maximize2, PanelRight, UserRound, Brain, Users } from "lucide-react";
+import { Files, History, Maximize2, PanelRight, UserRound, Brain, Users, Briefcase } from "lucide-react";
 import { api } from "../lib/api.ts";
 import { connectGlobal } from "../lib/ws.ts";
 import { SessionStream } from "../lib/stream.ts";
@@ -147,8 +147,11 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
         if (cancelled) return;
         setTeamView(view);
         setTeamTitle(view.session.title);
-        const leader = view.agents.find((agent) => agent.role === "leader") ?? view.agents[0] ?? null;
-        setActiveAgent(leader?.chatAgentId ?? null);
+        // A CEO chat opens on the CEO; a team chat opens on the leader.
+        const first = view.ceo
+          ? view.agents.find((agent) => agent.role === "ceo")
+          : view.agents.find((agent) => agent.role === "leader");
+        setActiveAgent((first ?? view.agents[0])?.chatAgentId ?? null);
         setAgentStatuses(Object.fromEntries(view.agents.map((agent) => [agent.agentId, agent.status])));
       })
       .catch(() => {
@@ -600,7 +603,16 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
         <div className="topbar-title" title={title}>
           {title || "New chat"}
         </div>
-        {isTeamChat && teamView && (
+        {isTeamChat && teamView?.ceo && (
+          <span className="agent-badge team-badge ceo-badge" title={`CEO agent: ${teamView.ceo.name}`}>
+            <Briefcase size={12} />
+            {teamView.ceo.name}
+            {activeAgentSummary && activeAgentSummary.role !== "ceo" && (
+              <span className="team-badge-agent">· {activeAgentSummary.name}</span>
+            )}
+          </span>
+        )}
+        {isTeamChat && teamView && !teamView.ceo && teamView.team && (
           <span className="agent-badge team-badge" title={`Multi-agent team: ${teamView.team.name}`}>
             <Users size={12} />
             {teamView.team.name}

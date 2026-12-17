@@ -15,7 +15,8 @@ const STATUS_LABELS: Record<TeamAgentSummary["status"], string> = {
 /** Roster line shared by the list and status tools so both read the same way. */
 export function rosterLine(agent: TeamAgentSummary, selfId?: string): string {
   const self = selfId && agent.agentId === selfId ? " · you" : "";
-  return `- ${agent.agentId} — ${agent.name} (${agent.role})${self} — ${agent.description}`;
+  const team = agent.teamName ? ` of “${agent.teamName}”` : "";
+  return `- ${agent.agentId} — ${agent.name} (${agent.role}${team})${self} — ${agent.description}`;
 }
 
 export const listAgentTeamMembersTool = defineTool({
@@ -34,7 +35,7 @@ export const listAgentTeamMembersTool = defineTool({
       [
         `Team: ${team.teamName}`,
         `You are ${team.agentName} (${team.role}), agent ID ${team.agentId}.`,
-        "Team members:",
+        team.role === "ceo" ? "Team leaders you can delegate to:" : "Team members:",
         ...lines,
       ].join("\n"),
     );

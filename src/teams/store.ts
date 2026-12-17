@@ -5,15 +5,22 @@ import { db } from "../db/index.ts";
 import { newId, newSessionId } from "../util/ids.ts";
 import { isInside } from "../util/store.ts";
 import {
+  normalizeCeoDescription,
+  normalizeCeoName,
+  normalizeCeoPrompt,
+  normalizeCeoTeamIds,
   normalizeTeamAgents,
   normalizeTeamDescription,
   normalizeTeamName,
   TEAM_LOGO_MAX_BYTES,
+  type CeoChatRecord,
+  type CeoInput,
+  type CeoRecord,
   type TeamAgentChatRecord,
   type TeamAgentInput,
   type TeamAgentRecord,
-  type TeamAgentRole,
   type TeamAgentStatus,
+  type TeamChatAgentRole,
   type TeamChatRecord,
   type TeamRecord,
   type TeamView,
@@ -46,6 +53,23 @@ interface ChatRow {
   id: string;
   team_id: string;
   leader_id: string;
+  created_at: number;
+  updated_at: number;
+}
+
+interface CeoRow {
+  id: string;
+  name: string;
+  description: string;
+  system_prompt: string;
+  logo: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+interface CeoChatRow {
+  id: string;
+  ceo_id: string;
   created_at: number;
   updated_at: number;
 }
@@ -133,12 +157,14 @@ function chatFromRow(row: ChatRow): TeamChatRecord {
 
 const AGENT_STATUSES: TeamAgentStatus[] = ["idle", "running", "error", "aborted", "interrupted"];
 
+const CHAT_ROLES: TeamChatAgentRole[] = ["ceo", "leader", "member"];
+
 function agentChatFromRow(row: AgentChatRow): TeamAgentChatRecord {
   return {
     id: row.id,
     chatId: row.chat_id,
     agentId: row.agent_id,
-    role: row.role === "leader" ? "leader" : "member",
+    role: CHAT_ROLES.includes(row.role as TeamChatAgentRole) ? (row.role as TeamChatAgentRole) : "member",
     status: (AGENT_STATUSES.includes(row.status as TeamAgentStatus) ? row.status : "idle") as TeamAgentStatus,
     workspace: row.workspace,
     providerId: row.provider_id,
@@ -341,6 +367,7 @@ export async function deleteTeam(id: string): Promise<string[]> {
   }
   statements.push(
     { sql: "DELETE FROM agent_team_agents WHERE team_id = ?", params: [id] },
+    { sql: "DELETE FROM ceo_agent_teams WHERE team_id = ?", params: [id] },
     { sql: "DELETE FROM agent_teams WHERE id = ?", params: [id] },
   );
   await db.execMany(statements);
@@ -413,7 +440,7 @@ export function newTeamChatId(): string {
 export async function createTeamAgentChat(input: {
   chatId: string;
   agentId: string;
-  role: TeamAgentRole;
+  role: TeamChatAgentRole;
   workspace: string;
   providerId: string | null;
   modelId: string | null;
@@ -565,4 +592,182 @@ export async function updateTeamAgentChats(
   fields.push("updated_at = ?");
   params.push(Date.now(), chatId);
   await db.exec(`UPDATE team_agent_chats SET ${fields.join(", ")} WHERE chat_id = ?`, params);
+}
+
+// ---- CEO agents ----------------------------------------------------------
+
+function ceoFromRow(row: CeoRow, teams: TeamView[]): CeoRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description ?? "",
+    systemPrompt: row.system_prompt ?? "",
+    logo: row.logo,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    teams,
+  };
+}
+
+/** Resolve CEO → team links, keeping the selection order and dropping teams that were deleted. */
+async function ceoTeamsByCeo(): Promise<Map<string, TeamView[]>> {
+  const [links, teams] = await Promise.all([
+    db.all<{ ceo_id: string; team_id: string }>("SELECT * FROM ceo_agent_teams ORDER BY position ASC"),
+    listTeams(),
+  ]);
+  const byId = new Map(teams.map((team) => [team.id, team]));
+  const out = new Map<string, TeamView[]>();
+  for (const link of links) {
+    const team = byId.get(link.team_id);
+    if (!team) continue;
+    out.set(link.ceo_id, [...(out.get(link.ceo_id) ?? []), team]);
+  }
+  return out;
+}
+
+export async function listCeos(): Promise<CeoRecord[]> {
+  const [rows, byCeo] = await Promise.all([
+    db.all<CeoRow>("SELECT * FROM ceo_agents ORDER BY updated_at DESC"),
+    ceoTeamsByCeo(),
+  ]);
+  return rows.map((row) => ceoFromRow(row, byCeo.get(row.id) ?? []));
+}
+
+export async function getCeo(id: string): Promise<CeoRecord | null> {
+  const row = await db.get<CeoRow>("SELECT * FROM ceo_agents WHERE id = ?", [id]);
+  if (!row) return null;
+  const byCeo = await ceoTeamsByCeo();
+  return ceoFromRow(row, byCeo.get(id) ?? []);
+}
+
+/** Validate the selected teams and keep their order, so the CEO roster is stable. */
+async function assertTeamsExist(teamIds: string[]): Promise<void> {
+  const teams = await listTeams();
+  const known = new Set(teams.map((team) => team.id));
+  const missing = teamIds.filter((id) => !known.has(id));
+  if (missing.length) throw new Error("One of the selected multi-agent teams no longer exists. Reload and try again.");
+}
+
+function ceoTeamStatements(ceoId: string, teamIds: string[]): { sql: string; params?: unknown[] }[] {
+  return teamIds.map((teamId, index) => ({
+    sql: "INSERT INTO ceo_agent_teams(ceo_id,team_id,position) VALUES (?,?,?)",
+    params: [ceoId, teamId, index],
+  }));
+}
+
+export async function createCeo(input: CeoInput): Promise<CeoRecord> {
+  const name = normalizeCeoName(input.name);
+  const description = normalizeCeoDescription(input.description);
+  const systemPrompt = normalizeCeoPrompt(input.systemPrompt);
+  const teamIds = normalizeCeoTeamIds(input.teamIds);
+  await assertTeamsExist(teamIds);
+
+  const id = newId("ceo");
+  const now = Date.now();
+  await db.execMany([
+    {
+      sql: `INSERT INTO ceo_agents(id,name,description,system_prompt,logo,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?)`,
+      params: [id, name, description, systemPrompt, input.logo ?? null, now, now],
+    },
+    ...ceoTeamStatements(id, teamIds),
+  ]);
+  const created = await getCeo(id);
+  if (!created) throw new Error("Could not save the CEO agent.");
+  return created;
+}
+
+export interface UpdateCeoPatch {
+  name?: string;
+  description?: string;
+  systemPrompt?: string;
+  logo?: string | null;
+  teamIds?: string[];
+}
+
+export async function updateCeo(id: string, patch: UpdateCeoPatch): Promise<CeoRecord> {
+  const current = await getCeo(id);
+  if (!current) throw new Error("CEO agent not found.");
+
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  if (patch.name !== undefined) {
+    sets.push("name = ?");
+    params.push(normalizeCeoName(patch.name));
+  }
+  if (patch.description !== undefined) {
+    sets.push("description = ?");
+    params.push(normalizeCeoDescription(patch.description));
+  }
+  if (patch.systemPrompt !== undefined) {
+    sets.push("system_prompt = ?");
+    params.push(normalizeCeoPrompt(patch.systemPrompt));
+  }
+  if (patch.logo !== undefined) {
+    sets.push("logo = ?");
+    params.push(patch.logo ?? null);
+  }
+  if (sets.length) {
+    sets.push("updated_at = ?");
+    params.push(Date.now(), id);
+    await db.exec(`UPDATE ceo_agents SET ${sets.join(", ")} WHERE id = ?`, params);
+  }
+
+  if (patch.teamIds !== undefined) {
+    const teamIds = normalizeCeoTeamIds(patch.teamIds);
+    await assertTeamsExist(teamIds);
+    await db.execMany([
+      { sql: "DELETE FROM ceo_agent_teams WHERE ceo_id = ?", params: [id] },
+      ...ceoTeamStatements(id, teamIds),
+    ]);
+  }
+
+  const next = await getCeo(id);
+  if (!next) throw new Error("CEO agent not found.");
+  return next;
+}
+
+/** Delete a CEO agent, its team links and every chat it started. Returns the deleted chat ids. */
+export async function deleteCeo(id: string): Promise<string[]> {
+  const chats = await db.all<{ id: string }>("SELECT id FROM ceo_chats WHERE ceo_id = ?", [id]);
+  const statements: { sql: string; params?: unknown[] }[] = [];
+  for (const chat of chats) {
+    statements.push(
+      {
+        sql: "DELETE FROM team_agent_events WHERE chat_agent_id IN (SELECT id FROM team_agent_chats WHERE chat_id = ?)",
+        params: [chat.id],
+      },
+      { sql: "DELETE FROM team_agent_chats WHERE chat_id = ?", params: [chat.id] },
+      { sql: "DELETE FROM ceo_chats WHERE id = ?", params: [chat.id] },
+      { sql: "DELETE FROM events WHERE session_id = ?", params: [chat.id] },
+      { sql: "DELETE FROM sessions WHERE id = ?", params: [chat.id] },
+    );
+  }
+  statements.push(
+    { sql: "DELETE FROM ceo_agent_teams WHERE ceo_id = ?", params: [id] },
+    { sql: "DELETE FROM ceo_agents WHERE id = ?", params: [id] },
+  );
+  await db.execMany(statements);
+  return chats.map((chat) => chat.id);
+}
+
+export async function createCeoChat(input: { chatId: string; ceoId: string }): Promise<CeoChatRecord> {
+  const now = Date.now();
+  await db.exec(`INSERT INTO ceo_chats(id,ceo_id,created_at,updated_at) VALUES (?,?,?,?)`, [
+    input.chatId,
+    input.ceoId,
+    now,
+    now,
+  ]);
+  const row = (await db.get<CeoChatRow>("SELECT * FROM ceo_chats WHERE id = ?", [input.chatId]))!;
+  return { id: row.id, ceoId: row.ceo_id, createdAt: row.created_at, updatedAt: row.updated_at };
+}
+
+export async function getCeoChat(chatId: string): Promise<CeoChatRecord | null> {
+  const row = await db.get<CeoChatRow>("SELECT * FROM ceo_chats WHERE id = ?", [chatId]);
+  return row ? { id: row.id, ceoId: row.ceo_id, createdAt: row.created_at, updatedAt: row.updated_at } : null;
+}
+
+export async function touchCeoChat(chatId: string): Promise<void> {
+  await db.exec("UPDATE ceo_chats SET updated_at = ? WHERE id = ?", [Date.now(), chatId]).catch(() => {});
 }
