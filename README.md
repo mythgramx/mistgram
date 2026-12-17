@@ -263,9 +263,11 @@ presenters, and the connector and MCP connect helpers — are hidden from ACP se
   messages while working: a message for a busy agent is delivered after its current tool results
   instead of interrupting it.
 - Every agent gets a team system prompt appended to the persona you wrote: who it is, the exact IDs of
-  the agents it may message, how to delegate, how to report, and — importantly — that **ending its turn
-  is how it waits**. The system wakes an agent when a report or a new task arrives, so agents stop after
-  delegating instead of polling, sleeping or asking "are you done?" and burning tokens.
+  the agents it may message, how to delegate, how to report, and — importantly — how the team runs. It
+  explains that each arrow in `user → CEO → leader → member → report → CEO → user` is a separate run, so
+  **ending the turn is how an agent waits** and the report wakes it. Polling is spelled out and banned
+  (`sleep 30`, `watch`, `tail -f`, `while true`, repeated status checks, "are you done?" messages), with
+  a "your turn ends when…" rule for each role — so agents stop after delegating instead of burning tokens.
 - You can talk to any member directly — useful for follow-ups that do not need the leader.
 
 ### CEO agents

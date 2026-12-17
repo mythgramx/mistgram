@@ -81,16 +81,19 @@ test("a member prompt teaches the team, the report and the stop rule", async () 
   assert.match(prompt, /`agent_ada` — Ada \(leader, Docs crew\)/);
   assert.doesNotMatch(prompt, /`agent_miles` —/);
   assert.match(prompt, /delegate_task_or_send_message/);
-  assert.match(prompt, /event driven/);
-  assert.match(prompt, /Never poll, spin or busy-wait/);
-  assert.match(prompt, /the system wakes you automatically/);
+  assert.match(prompt, /### How this team actually runs/);
+  assert.match(prompt, /### The most important rule/);
+  assert.match(prompt, /Never wait inside a turn/);
   assert.match(prompt, /Report once/);
+  // The member knows when its own turn is over.
+  assert.match(prompt, /\*\*Your turn ends when\*\* you have sent your report/);
 });
 
 test("a leader prompt adds the CEO it reports to and the coordination role", async () => {
   const prompt = await teamSection(runtime("leader", leaderRoster));
   assert.match(prompt, /leader of the “Docs crew” team/);
   assert.match(prompt, /### Your role: team leader/);
+  assert.match(prompt, /\*\*Your turn ends when\*\* you have delegated/);
   assert.match(prompt, /`agent_miles` — Miles \(member, Docs crew\)/);
   assert.match(prompt, /`ceo_atlas` — Atlas \(CEO, organisation\)/);
   // The leader is not offered as its own delegate target.
@@ -108,6 +111,7 @@ test("a CEO prompt lists only the team leaders it can delegate to", async () => 
   assert.match(prompt, /`agent_nova` — Nova, leader of “Product crew” \(2 agents\)/);
   assert.doesNotMatch(prompt, /`agent_miles`/);
   assert.match(prompt, /### Your role: CEO/);
+  assert.match(prompt, /\*\*Your turn ends when\*\* you have delegated/);
   assert.match(prompt, /You can only message team leaders/);
   assert.match(prompt, /answer the user once/);
 });
@@ -119,13 +123,25 @@ test("every role gets the same event-driven contract and delegation protocol", a
     teamSection(runtime("ceo", ceoRoster, "ceo_atlas")),
   ]);
   for (const prompt of prompts) {
-    assert.match(prompt, /### This team is event driven/);
-    assert.match(prompt, /calling `get_team_members_status` repeatedly/);
-    assert.match(prompt, /`shall_tool` with `sleep`/);
+    // Why stopping works: the chain of separate runs, and the guarantee that a report wakes the agent.
+    assert.match(prompt, /user → CEO → team leader → team member → report → team leader → report → CEO → user/);
+    assert.match(prompt, /every arrow is a \*\*separate run of that agent\*\*/);
+    assert.match(prompt, /ending your turn is exactly how a team agent/);
+    // Every concrete way an agent waits is named and banned.
+    assert.match(prompt, /sleep 30/);
+    assert.match(prompt, /sleep 20; echo done/);
+    assert.match(prompt, /while true; do/);
+    assert.match(prompt, /tail -f/);
+    assert.match(prompt, /calling `get_team_members_status` again on the same teammate/);
+    assert.match(prompt, /sending "are you done\?", "status\?", "any update\?"/);
+    assert.match(prompt, /A status check can never tell you anything new/);
+    assert.match(prompt, /### Before every tool call/);
     assert.match(prompt, /### Delegating/);
     assert.match(prompt, /### Reporting back/);
     assert.match(prompt, /### Working as one team/);
     assert.match(prompt, /one-off check/);
+    // The one legitimate sleep stays allowed, so agents do not stop waiting on their own processes.
+    assert.match(prompt, /Allowed, because it is not waiting on a teammate/);
   }
 });
 

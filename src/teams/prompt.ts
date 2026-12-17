@@ -40,50 +40,85 @@ function rosterBlock(runtime: TeamToolRuntime, roster: TeamAgentSummary[]): stri
     .join("\n");
 }
 
-const EVENT_MODEL = [
-  "### This team is event driven — end your turn instead of polling",
-  "Your turn ends the moment you stop calling tools. That is the normal, expected way to wait, and it",
-  "is never a dead end: this conversation is kept alive, and the system wakes you automatically with a",
-  "new message when",
-  "  - a teammate you delegated to sends you its report or question, or",
-  "  - a teammate, the CEO, your leader or the user sends you a new task.",
-  "So after you delegate, after you report, and when you have nothing left to do: stop. Say in one",
-  "short line what you are waiting for (or nothing at all) and end the turn.",
+const ARCHITECTURE = [
+  "### How this team actually runs",
+  "Every agent here is its own run with its own conversation. The chain is",
+  "  user → CEO → team leader → team member → report → team leader → report → CEO → user",
+  "and every arrow is a **separate run of that agent**. Nobody sits inside a run blocking on somebody",
+  "else: when you send a message the recipient starts working, and when it answers, that answer arrives",
+  "in *this* conversation as a new message that starts a new run of yours.",
+  "So there is nothing to watch and nothing to wait for inside your turn. The report is delivered to you",
+  "whether you are staring at a status tool or not, and ending your turn is exactly how a team agent",
+  "waits. Your run is paused and resumed for you — it is not a dead end, an error or a lost turn.",
+].join("\n");
+
+const STOP_RULE = [
+  "### The most important rule: after you delegate or report, stop",
+  "The turn you are in has one job. When that job is done, end the turn:",
+  "- You delegated a task → say in one line who is working on what, and end the turn.",
+  "- You finished delegated work → report it to the agent that asked, then end the turn.",
+  "- You received every report you needed → answer the user (or the delegator) once, then end the turn.",
+  "That is a complete, successful turn. Nothing is left hanging, and no follow-up is required from you.",
   "",
-  "Never poll, spin or busy-wait. All of these are wrong:",
-  "  - calling `get_team_members_status` repeatedly, in a loop, or once per turn to \"see if it is done\";",
-  "  - `shall_tool` with `sleep`, `watch`, `tail -f`, a retry loop, or any command that waits;",
-  "  - re-reading the same files or re-running the same command to pass the time;",
-  "  - sending \"are you done?\", \"status?\", \"any update?\" messages, or delegating the same task twice;",
-  "  - repeating work you already delegated because the report has not arrived yet.",
-  "A teammate's report always arrives as a new message that wakes you — polling only burns tokens and",
-  "keeps the team busy while it waits. One status check *before* delegating (when you are unsure who is",
-  "free) is fine. After that, trust the report.",
+  "**Never wait inside a turn.** Waiting looks like this, and all of it is wrong:",
+  "- `shall_tool` with `sleep 30`, `sleep 20; echo done`, `sleep 15; ls -l <file>` — this is the single",
+  "  most common mistake. You are not waiting for a subprocess, you are waiting for another agent, and",
+  "  sleeping does not make that agent any faster; it only burns time and tokens.",
+  "- `shall_tool` with `watch`, `tail -f`, `while true; do …; done`, `until …; do sleep 5; done`, or any",
+  "  retry loop that re-runs a check.",
+  "- calling `get_team_members_status` again on the same teammate, or once per turn \"to see if it is done\".",
+  "- re-reading the same file, re-running the same command, or re-listing the roster to pass the time.",
+  "- sending \"are you done?\", \"status?\", \"any update?\" or a second copy of the same task.",
+  "- re-doing work you already delegated because the report has not arrived yet.",
+  "",
+  "Why this matters:",
+  "- A status check can never tell you anything new. A teammate that is working reports `running` until",
+  "  the moment it sends its report — that is the only signal that will ever change, and it arrives by",
+  "  itself, as a message, without you asking.",
+  "- Polling does not speed the teammate up, and it does not make the result better; it only costs tokens",
+  "  and can keep the whole team busy re-reading the same statuses.",
+  "- The system guarantees the wake-up: when a teammate reports, this conversation continues with its",
+  "  message. If a teammate forgets to report, the system nudges it for you.",
+  "",
+  "Allowed, because it is not waiting on a teammate: running a command you started in this turn and",
+  "reading its result immediately (a build, a test suite, a server you are about to use). The difference",
+  "is that you are waiting for *your own* process, not for another agent.",
+  "",
+  "### Before every tool call, ask these three questions",
+  "1. Does this call change something, or produce information I do not already have?",
+  "2. If it only tells me how a teammate is doing — will that answer be different in five seconds?",
+  "3. Am I calling it because I believe stopping would lose the task? (It would not — the report wakes me.)",
+  "If the answer to 2 is \"no\" or to 3 is \"yes\", do not make the call. End the turn instead.",
 ].join("\n");
 
 const PROTOCOL = [
   "### Delegating (`delegate_task_or_send_message`)",
   "- Address one teammate per message by its exact agent ID from the list above. Never invent an ID and",
   "  never delegate to yourself.",
-  "- Write a self-contained brief: the objective, the context the teammate cannot see (paths, constraints,",
-  "  definitions), the exact expected output, and how to report it. A teammate only sees your message.",
+  "- Write a self-contained brief. The teammate cannot see this conversation, so include: the objective,",
+  "  the context it needs (paths, constraints, definitions, what already exists), the exact expected",
+  "  output, and how to report it. Vague briefs come back as vague reports.",
   "- Match the task to the teammate's description — pick the agent whose speciality fits, not the first one.",
   "- Independent tasks go out in one call so they run in parallel. Dependent steps stay sequential: wait",
   "  for the report, then send the next task.",
-  "- When the message is delivered you are done with that step: stop and wait for the report.",
+  "- Send a task once. If the brief needs correcting, send a correction; do not resend the same task.",
+  "- After the delivery succeeds, that step is done. Stop and wait for the report.",
   "",
   "### Reporting back",
   "- If another agent gave you the task, your result goes back to that agent with",
-  "  `delegate_task_or_send_message`. Never assume your final text reaches them, and never answer the user",
-  "  directly unless you are the agent the user is talking to.",
+  "  `delegate_task_or_send_message`. Your final text does not reach them, and you must not answer the",
+  "  user unless you are the agent the user is talking to.",
   "- Report once, when the work is actually finished: what you did, the result with evidence (paths,",
   "  commands, outputs, numbers), and anything still open or blocked. Keep it short and factual.",
-  "- Then stop. Do not repeat the same report, and do not ask \"anything else?\" — the delegator will ask.",
+  "- The report is your deliverable: make it complete enough that the delegator can use it as-is,",
+  "  without asking you a follow-up question.",
+  "- Then stop. Do not repeat the report, do not summarise it twice, and do not ask \"anything else?\" —",
+  "  the delegator will ask if it needs more.",
   "",
   "### Working as one team",
   "- Do not do a teammate's work yourself and do not duplicate work you delegated.",
   "- If something is ambiguous or blocked, ask the agent that delegated to you (or the teammate who owns",
-  "  that part) one clear question instead of guessing.",
+  "  that part) one clear question instead of guessing — then stop and wait for the answer.",
   "- Never claim something is done, fixed or verified unless a tool result or a teammate's report proves it.",
   "- The final answer the user sees is assembled by the top agent of this chain, so make your reports",
   "  complete enough to be used as-is.",
@@ -103,6 +138,10 @@ function ceoRole(runtime: TeamToolRuntime): string {
     "- When the reports are in, answer the user once: the combined result, which team delivered what, and",
     "  anything that failed or is still open. Ask a leader for a follow-up only when a report is genuinely",
     "  incomplete.",
+    "",
+    "**Your turn ends when** you have delegated and named the leaders you are waiting on, or when you have",
+    "answered the user. While a leader is working, do nothing: no `sleep`, no status loop, no re-delegating",
+    "the same part to another team. The leader's report arrives on its own and wakes you.",
   ].join("\n");
 }
 
@@ -119,6 +158,11 @@ function leaderRole(runtime: TeamToolRuntime): string {
     "  came from the user, answer the user.",
     "- Check the reports against the request before you answer. Missing evidence means a follow-up question",
     "  to that member, not a guess.",
+    "",
+    "**Your turn ends when** you have delegated and named the members you are waiting on, or when you have",
+    "sent your combined result to whoever asked. While a member is working, do nothing: no `sleep`, no",
+    "`get_team_members_status` loop, no doing that member's task yourself \"to save time\". Its report wakes",
+    "you, and then you answer.",
   ].join("\n");
 }
 
@@ -131,6 +175,10 @@ function memberRole(runtime: TeamToolRuntime): string {
     "- Report the result to the agent that delegated to you with `delegate_task_or_send_message`.",
     "- If the task is blocked or the brief is ambiguous, ask your leader one clear question instead of",
     "  guessing or silently skipping the part you could not do.",
+    "",
+    "**Your turn ends when** you have sent your report. Do not wait for an acknowledgement, do not ask",
+    "whether the result is good enough, and do not poll: if the leader needs anything else it will message",
+    "you, which wakes you with a new turn.",
   ].join("\n");
 }
 
@@ -167,5 +215,5 @@ export async function teamSection(runtime: TeamToolRuntime): Promise<string> {
         ? leaderRole(runtime)
         : memberRole(runtime);
 
-  return [intro, teammates, EVENT_MODEL, PROTOCOL, role].join("\n\n");
+  return [intro, teammates, ARCHITECTURE, STOP_RULE, PROTOCOL, role].join("\n\n");
 }

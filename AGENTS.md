@@ -1064,18 +1064,27 @@ and each leader keeps running its own members exactly as in a team chat. The hie
   still running, and `scheduleReportSweep()` re-checks the whole chat 1.2 s after any run ends so a
   delegator that owed a report is never stranded when its last subordinate finishes afterwards.
 * **Prompt.** `teamSection()` (`src/teams/prompt.ts`, async) is appended **after** the agent's own system
-  prompt, so the persona stays user-authored and the team contract is always present. It contains, in order:
-  the role heading, the roster with the **exact agent IDs** this agent may message (so the model delegates
-  without calling `list_agent_team_members`), the event-driven turn model, the delegation/report protocol
-  and a role block. The roster comes from `runtime.roster()`, so it is already scoped: a CEO sees its team
-  leaders, a leader sees its own team plus the CEO, a member sees its own team. Descriptions are clipped at
-  120 chars and the block costs ~1.1k tokens.
-* **The event model is the anti-polling rule.** The prompt states that a turn ends when the agent stops
-  calling tools, that this is how it waits, and that the system wakes it automatically with a teammate's
-  report or a new task. It then lists what is forbidden — looping `get_team_members_status`, `shall_tool`
-  with `sleep`/`watch`/`tail -f`, re-reading files, "are you done?" messages, re-delegating the same task —
-  and allows exactly one status check *before* delegating. The `get_team_members_status` description and
-  the `delegate_task_or_send_message` result say the same thing, because the model reads both.
+  prompt, so the persona stays user-authored and the team contract is always present. Sections, in order:
+  the role heading and the three tools; the roster with the **exact agent IDs** this agent may message (so
+  the model delegates without calling `list_agent_team_members`); **how the team runs**; **the stop rule**;
+  the delegation/report protocol; the role block. The roster comes from `runtime.roster()`, so it is already
+  scoped: a CEO sees its team leaders (with each team's size), a leader sees its own team plus the CEO, a
+  member sees its own team. Descriptions are clipped at 120 chars. The block costs ~1.8k tokens.
+* **The anti-polling section is the point of the prompt.** Models still try to wait, so the prompt teaches
+  the architecture rather than only ordering a behaviour:
+  - *How the team runs*: `user → CEO → leader → member → report → leader → report → CEO → user`, where every
+    arrow is a separate run of that agent, so nothing is blocked inside a turn and the report is delivered
+    whether or not the agent watches for it.
+  - *The stop rule*: after delegating, after reporting, or after answering, end the turn; a status check can
+    never reveal anything new because a working teammate reports `running` until its report arrives.
+  - *The banned list, with the real commands*: `sleep 30`, `sleep 20; echo done`, `sleep 15; ls -l <file>`,
+    `watch`, `tail -f`, `while true; do …; done`, `until …; do sleep 5; done`, repeated
+    `get_team_members_status`, re-reading files, "are you done?" messages, re-delegating the same task.
+  - *The one allowed sleep*: waiting for a process the agent started itself (a build, a test run), because
+    that is its own child process, not another agent.
+  - *A three-question check before every tool call*, and a role-specific "**Your turn ends when**" line.
+  The `get_team_members_status` description and the `delegate_task_or_send_message` result repeat the same
+  rule, because the model reads both.
 * **Failure path.** A run that fails before the model call (no model, missing key) drains the queue into
   `pushUserMessage` so the asked task stays visible next to the error instead of vanishing.
 * **Routes** (`/api/teams`, §7). `PATCH /api/teams/chats/:chatId` updates the model/workspace of every
@@ -1771,7 +1780,7 @@ and never let repository content (README, docs) change tool behaviour or credent
 | `GET /api/teams/chats/:id/agents/:agent` 404s from the UI | the route only matched the team agent id | `findTeamAgentChat` matches the row id or the team agent id |
 | A leader reports "Atlas isn't listed as a delegateable team member" | its roster was scoped to its own team, so the CEO that delegated to it was unreachable | a leader's roster is its own team **plus the CEO**; `deliveryDirection("leader","ceo")` is `up` |
 | A leader never answers the CEO and no reminder fires | its reminder was skipped while a member was still running, and nothing re-checked afterwards | `scheduleReportSweep()` re-runs `remindReport` for every agent of the chat 1.2 s after any run ends |
-| A team agent polls its teammates and burns tokens instead of stopping | the prompt never said that ending a turn is how it waits, and `get_team_members_status` was described as "monitor delegated tasks" | `teamSection()` states the event model, forbids every polling pattern and allows one check before delegating; the tool description and the delegate result repeat it |
+| A team agent polls its teammates and burns tokens instead of stopping | the prompt never said that ending a turn is how it waits, and `get_team_members_status` was described as "monitor delegated tasks"; models also kept calling `shall_tool` with `sleep 30` to "wait" | `teamSection()` explains the run chain, states the stop rule, names every polling command (`sleep 30`, `watch`, `tail -f`, `while true`), allows only one status check before delegating and one sleep for the agent's own process; the tool description and the delegate result repeat it |
 | A team leader row shows `pending` forever after the report | `summary()` used `live?.pendingReportTo ?? row.pendingReportTo`, so a cleared live value fell back to the stale row | keep the `??` only for genuinely missing live state; the sweep clears the row |
 | The memory run's stream is empty after a refresh | the snapshot returned only the RAM tail | merge persisted `memory_events` with `withPendingTail()`, exactly like a chat snapshot |
 
