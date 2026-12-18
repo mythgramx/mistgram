@@ -63,7 +63,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + teams (incl. CEO + prompts) + schedules + daemon + session suite  (400 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + teams (incl. CEO + prompts) + schedules + daemon + voice + session suite  (411 tests)
 npm run acp                     # ACP agent over stdio (same as `npx --yes mistgram`)
 
 npm run daemon -- start         # supervisor + server detached (survives terminal close / crash / reboot)
@@ -286,7 +286,18 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── fsutil.ts          ← directory listing / path validation helpers
 │   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,mcp,memory,knowledge,teams,ceos,automations,automationHooks,workspace,browser}.ts
 │   │       automations.ts     ← schedule CRUD, run/stop/enable/duplicate/rotate/test, runs, preview
+│   │       voice.ts           ← voice status/settings, install/uninstall, server control, voices, preview, audio
 │   │       automationHooks.ts ← public webhook endpoint, mounted before express.json (raw body for HMAC)
+│   ├── voice/
+│   │   ├── index.ts           ← voiceManager: status/settings/voices, synthesize, download/delete, audio serving
+│   │   ├── paths.ts           ← `<datadir>/voice/` layout + `MISTGRAM_VOICE_*` overrides
+│   │   ├── settings.ts        ← VoiceSettings in the settings table (enabled, autoSpeak, voice, delivery)
+│   │   ├── installer.ts       ← python detection, venv (or `pip --target`) + piper-tts install, probe, uninstall
+│   │   ├── server.ts          ← managed Piper HTTP server: spawn, health, port handover, log tail
+│   │   ├── piper_server.py    ← the bundled server (PiperVoice + SynthesisConfig, stdlib only)
+│   │   ├── catalog.ts         ← voices.json catalogue, streaming download with progress, delete
+│   │   ├── speech.ts          ← markdown → speakable text, WAV synthesis, clip storage/pruning
+│   │   └── speech.test.ts     ← speakable text, WAV duration, clip storage, path guards, pruning
 │   ├── util/
 │   │   ├── ids.ts             ← newId() (crypto, no modulo bias), 30-char session ids
 │   │   ├── async.ts           ← sleep, Mutex, mapLimit, withTimeout
@@ -329,6 +340,8 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         │   └── segments.test.ts ← fence splitting, partial fences, CRLF, tilde fences
         ├── components/
         │   ├── Messages.tsx   ← turn-grouped messages, Mistgram brand, Working indicator, inline tool rows, turn actions, search focus
+        │   ├── SpeechCard.tsx ← generated-voice player: play/pause, seek, download, voice + clip metadata
+        │   ├── VoiceSettings.tsx ← Settings → Voice: install, voices, catalogue download, delivery sliders, test
         │   ├── ContextDashboard.tsx ← context icon + mini dashboard: usage ring, tokens, model/provider/workspace, conversation counts
         │   ├── ChatActionsMenu.tsx ← header three-dot menu (details, export, download, side by side, search, print, new chat, link, report, clear, archive, fork, pin, rename, delete)
         │   ├── ChatDetailsDialog.tsx ← full session metadata, usage, message/tool counts, Copy JSON
@@ -449,6 +462,10 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 ├── custom-agent/custom-agent.json   (registry: name, description, tools, systemPromptPath)
 ├── custom-agent/<name>/system-prompt.md
 ├── cache/               (model metadata, tesseract data, composio-toolkits.json)
+├── voice/env/ + env.json   (managed Python environment with piper-tts, only when installed)
+├── voice/voices/<id>.onnx + .onnx.json   (downloaded Piper voices)
+├── voice/audio/speech_*.wav   (generated clips served to the chat player, pruned)
+├── voice/piper_server.py + server.json + piper.log   (the managed server, its pid/port, its log)
 └── logs/
 ```
 
@@ -575,6 +592,7 @@ while (true) {                 // no iteration cap — by design
 | `read_image` | yes | vision attachment (file or URL, ≤8 MB); gated on `model.vision !== false` |
 | `scan_qr_code` | yes | `jimp` + `jsqr` |
 | `fetch_text_from_image` | yes | Tesseract OCR → text (works with text-only models) |
+| `generate_speech` | no | reads text aloud with the local Piper voice, writes a WAV to an absolute `output_directory`, emits a `speech` event (hidden unless Piper is installed) |
 | `web_search` | yes | web search via DuckDuckGo / Tavily / Exa / SerpAPI (provider from settings) |
 | `image_search` | yes | image results via Tavily / SerpAPI / DuckDuckGo (Exa falls back to DuckDuckGo) |
 | `github_repository_search` | yes | GitHub repository search; token optional |
@@ -1347,6 +1365,68 @@ billing; Mistgram only speaks the protocol over its stdio.
   button per agent, plus a full custom form (name, command, args, env, cwd, website, logo, description).
   `?tab=acp-agents` deep-links to it. Styles: `styles/features/acp-agents.css`.
 
+### 6.21 Voice: local speech with Piper (`src/voice/`)
+
+Mistgram reads answers aloud with [Piper](https://github.com/OHF-Voice/piper1-gpl) (`piper-tts` on PyPI),
+entirely on the user's machine. There is no cloud TTS, no key and no audio leaving the host.
+
+* **Two ways to speak.** Every finished reply is narrated automatically (a `speech` event with
+  `mode: "reply"`), and the agent can speak on demand through `generate_speech` (`mode: "tool"`, which also
+  writes a `.wav` the user asked for). Both render as the same player at the end of the turn.
+* **Never speak twice.** `Agent.react()` sets `spokeWithTool` when the model called `generate_speech`, and
+  `narrate()` returns immediately in that case. `narrate()` is also skipped when the answer is empty, when
+  the turn was aborted, and when the cleaned text is shorter than 40 characters.
+* **Best effort.** `narrate()` wraps everything in try/catch and logs at debug: a missing voice, a stopped
+  server, a busy port or an aborted turn must never turn a successful reply into a failed one. The tool
+  path, by contrast, returns a real `fail()` so the model knows why nothing was spoken.
+* **Feature gates.** `VoiceSettings.enabled` (default true) is the master switch: off means no narration,
+  no `generate_speech` in `toolSpecs()` (`ToolSpecFeatures.speech`) and a one-line note in the settings UI.
+  `autoPlay` only decides whether a clip starts by itself.
+* **Where it is not available.** `AgentOptions.speech === false` for ACP editor sessions
+  (`src/acp/app.ts`) and team agents (`src/teams/manager.ts`) — an editor has no player and a member's
+  report is an internal message. `generate_speech` is in `SUB_AGENT_BLOCKED_TOOLS` and `ACP_BLOCKED_TOOLS`;
+  `toolSpecs()` also hides it whenever Piper is not installed (`Agent.voiceReady()` → `isInstalled()`).
+* **Install** (`installer.ts`): find `python3`/`python` (or `MISTGRAM_PYTHON`), `ensurepip` if pip is
+  missing, create a venv in `<datadir>/voice/env`, `pip install "piper-tts>=1.9,<2"`, then verify the
+  import and record `env.json`. Debian images without `ensurepip` fall back to a `pip --target` folder on
+  `PYTHONPATH`. Nothing is installed system-wide; uninstall is `rm -rf voice/env voice/site-packages`.
+  A missing Python produces an actionable message, never a stack trace.
+* **Server** (`server.ts` + `piper_server.py`): one managed process on `settings.port` (default 5180),
+  speaking `POST /synthesize` and `GET /health` over stdlib `http.server`. It keeps one `PiperVoice`
+  loaded per voice, and the script is copied out of the package on every start so an upgrade rewrites it.
+  `ensure(port, voice)` reuses a live server, restarts it when the port changed, and otherwise spawns it;
+  the child is killed on shutdown. The log tail is kept in memory and in `voice/piper.log`.
+* **Voices** (`catalog.ts`): the catalogue is `voices.json` from the `rhasspy/piper-voices` repository,
+  cached in `voice/voices.json` (24 h, `.mistgram/cache` fallback). Downloads stream to a `.part` file with
+  progress (`voiceManager.downloadProgress`), then rename to `<id>.onnx` + `<id>.onnx.json`. `voiceExists()`
+  validates the id and both files, so a half-downloaded voice is never selectable.
+* **Selection.** `resolveVoice(explicit, settings)` picks the first candidate that exists: explicit →
+  `MISTGRAM_PIPER_VOICE` → `settings.voice` → first downloaded voice. The first download is persisted as
+  the selection only when none is set (`init()` does the same), so downloading a voice never silently
+  takes over an existing choice. `GET /api/voice` returns `settings.voice` already resolved, which is what
+  the UI shows.
+* **Text.** `speakableText()` (`speech.ts`) strips fences, tables, HTML, images, link targets and Markdown
+  noise before speaking, collapses whitespace, and clips at `maxChars` on a word boundary. The tool speaks
+  its `speech` argument verbatim.
+* **Clips.** `storeAudio()` writes `speech_<id>.wav` under `voice/audio` and `pruneAudio()` keeps the
+  newest 240 files and deletes anything older than a week (throttled to once a minute). `GET
+  /api/voice/audio/:file` validates the name and uses `sendFile` so Range requests (seeking) work.
+* **Events.** `speech` (§9) carries `id`, `mode`, `url`, `path`, `text`, `voice`, `durationMs`,
+  `sizeBytes`, `autoPlay`, `toolCallId`. `materialize()` attaches clips to the turn's assistant message;
+  `stream.ts` does the same live, deduped by `id`. **`materialize()` deliberately drops `autoPlay`**, so a
+  refresh replays the card without starting playback; only a clip that arrives live may auto-play.
+* **UI.** `SpeechCard.tsx` is the player (play/pause, seek, download, voice, filename) shown by
+  `Messages.tsx` as `SpeechCards` after the final text, like the slide/design/artifact cards. Only the
+  newest clip of a turn auto-plays. `VoiceSettings.tsx` is Settings → Voice (`?tab=voice`): status and
+  install, the two switches, voice list with download/select/delete, a searchable catalogue with
+  language/quality filters and a progress bar, *Test voice*, delivery sliders and the install log. Styles:
+  `styles/features/voice.css`.
+* **Settings keys** (settings table): `voice_enabled`, `voice_auto_speak`, `voice_name`, `voice_length_scale`,
+  `voice_noise_scale`, `voice_noise_w_scale`, `voice_volume`, `voice_sentence_silence`, `voice_speaker_id`,
+  `voice_port`, `voice_max_chars`.
+* **`/api/ws`** publishes `voice` (throttled to 400 ms) on every install/download/settings change so the
+  settings page and the chat rail stay in sync.
+
 ## 7. API reference
 
 ### Multi-agent teams
@@ -1503,6 +1583,19 @@ lives in `connector_settings` and `connectors`.
 | `GET` | `/api/acp-agents/runs/:runId` | run snapshot `{session, messages, lastSeq}` |
 | `GET` | `/api/acp-agents/runs/:runId/events?after=` | **SSE** replay + live for one external agent turn |
 | `POST` | `/api/acp-agents/runs/:runId/abort` | abort only that run |
+
+### Voice (Piper TTS)
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/voice` | `{status, settings, voices, catalog}`; `?catalog=refresh` refetches the catalogue |
+| `PUT` | `/api/voice/settings` | `{enabled?, autoSpeak?, voice?, lengthScale?, noiseScale?, noiseWScale?, volume?, sentenceSilence?, speakerId?, port?, maxChars?}`; restarts the server when `port` changes |
+| `POST` | `/api/voice/install` · `/uninstall` | install `piper-tts` into the managed env (`202`, progress via `GET /api/voice`) / remove the env (voices are kept) |
+| `POST` | `/api/voice/start` · `/stop` · `/restart` | control the managed Piper server |
+| `POST` | `/api/voice/voices/download` | `{voice}` → download with progress; returns `{voice, voices, view}` |
+| `DELETE` | `/api/voice/voices/:id` | delete a downloaded voice; reassigns the selection |
+| `POST` | `/api/voice/preview` | `{text?, voice?}` → a clip for *Test voice* |
+| `GET` | `/api/voice/audio/:file` | generated WAV (`sendFile`, Range requests supported, `404` for an unknown id) |
 
 ### Providers / models / settings / files
 
@@ -1896,6 +1989,7 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 | `acp_run` | `toolCallId`, `runId`, `agent`, `status` — links a tool call to its live external ACP agent run; the session event also carries `logoUrl` / `website` so the chat card shows the agent's mark |
 | `connector_connect` | `toolCallId`, `connector` (`slug`, `name`, `logo?`, `appUrl?`), `url`, `status` (`pending`\|`connected`\|`failed`\|`timeout`\|`needs_auth`), `message?`, `connectedAccountId?` |
 | `mcp_connect` | `toolCallId`, `server` (`id`, `name`, `kind` `remote`\|`local`, `logo?`, `url?`), `url?`, `status` (`pending`\|`connected`\|`failed`\|`timeout`\|`needs_auth`), `message?` |
+| `speech` | `id`, `mode` (`tool`\|`reply`), `url`, `path`, `text`, `voice`, `durationMs`, `sizeBytes`, `autoPlay?`, `toolCallId?` — a generated clip, rendered as a player at the end of the turn |
 | `message_end` | `messageId`, `finishReason?` |
 | `retry` | `userMessageId` — assistant rows after that user message become `superseded` |
 | `queue` | `items` — current pending prompts (`id`, `text`, `attachments`, `createdAt`) |
@@ -1917,7 +2011,10 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 `memory_subagents` (false), `memory_agent_enabled` (true), `memory_agent_interval_minutes` (15),
 `generative_ui` (true), `acp_agent` (`default`, or a custom
 agent name used by ACP sessions), `search_provider` (`duckduckgo` default) and `scrape_provider`
-(`builtin` default). Search credentials live in the same table but are write-only for the browser:
+(`builtin` default), and the voice keys `voice_enabled` (true), `voice_auto_speak` (true),
+`voice_name`, `voice_length_scale` (1), `voice_noise_scale` (0.667), `voice_noise_w_scale` (0.8),
+`voice_volume` (1), `voice_sentence_silence` (0.15), `voice_speaker_id` (0), `voice_port` (5180),
+`voice_max_chars` (6000). Search credentials live in the same table but are write-only for the browser:
 `search_tavily_key`, `search_exa_key`, `search_serpapi_key`, `scrape_firecrawl_key`,
 `search_github_token` — `GET /api/settings` deletes them and returns a masked `search` view instead.
 MCP settings live in the `mcp_settings` table (`sub_agent_access`), not in `settings`.
@@ -1929,11 +2026,13 @@ MCP settings live in the `mcp_settings` table (`sub_agent_access`), not in `sett
 ### Automated
 
 ```bash
-npm test            # 400 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
+npm test            # 411 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
                     # src/composio/**, src/mcp/**, src/acp/**, src/acpclient/**, src/search/**, src/scrape/**, src/memory/**
                     # (registry + background memory agent), src/knowledge/**, src/teams/** (types, chat,
-                    # manager), src/schedules/** (cron, timezone, next-run, store, tick, webhook) and
-                    # src/session/**
+                    # manager), src/schedules/** (cron, timezone, next-run, store, tick, webhook), src/voice/**
+                    # (speakable text, WAV duration, clip storage, pruning) and src/session/**;
+                    # src/tools/generate_speech/tool.test.ts drives the whole tool against a local fake
+                    # Piper server
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
 npm run build       # typecheck + UI build
@@ -1956,6 +2055,18 @@ When you change a tool, its Zod schema must still produce valid JSON Schema — 
 
 **Acceptance bar:** if real model output is not visibly updating in the UI while the backend is still
 generating, the task is not done.
+
+### Voice verification (manual recipe)
+
+1. Settings → Voice → **Install Piper** (needs `python3`); wait for `Installed · piper-tts 1.x`.
+2. Download a voice from the catalogue (the first one becomes the selection), press **Test voice**.
+3. Send a prompt. Expected: the answer streams as usual, then a **Spoken answer** card appears at the end
+   of the turn and starts playing on its own. The card shows the voice id and the clip length.
+4. Ask the agent to "read this aloud and save it to /tmp" — it calls `generate_speech`, the tool result
+   names the written `.wav`, a **Generated voice** card appears and the reply is **not** narrated again.
+5. Refresh mid-answer: the transcript comes back with the player paused (a replay must never auto-play).
+6. Turn **Play automatically** off → the next answer still produces a card, but it waits for play.
+7. Turn **Read answers aloud** off → no card, and `generate_speech` disappears from the tool list.
 
 ### Safety note
 
@@ -2062,6 +2173,17 @@ and never let repository content (README, docs) change tool behaviour or credent
 | An automation editor preview disagrees with the real run | the preview used its own date math | both must call `nextRunAfter()` |
 | A `once` automation stays enabled after firing | `tick()` did not clear it | `tick()` sets `enabled = false` when `nextRunAfter()` returns null |
 | The Automations page does not refresh while a run streams | the page polled instead of listening | subscribe to `schedule` / `schedule_run` on `/api/ws` |
+| Every answer is spoken twice | the model called `generate_speech` and the automatic narration also ran | `Agent.react()` sets `spokeWithTool`; `narrate()` returns early when it is set |
+| A refresh starts the last answer playing again | `materialize()` carried `autoPlay` from the stored event | snapshots drop `autoPlay`; only a live `speech` event may auto-play |
+| A spoken clip is missing after a turn | narration errors were rethrown into the ReAct loop | `narrate()` swallows and logs at debug — narration is best effort, never fatal |
+| No card appears although voice is on | the reply was shorter than 40 characters after cleaning, or the turn was aborted | expected: `speakReply()` skips both cases |
+| Downloading a voice silently replaced the selected one | the download always wrote `voice_name` | only persist the selection when none is set (`init()` and `downloadVoice()`) |
+| The settings page shows a different voice than the one used | it rendered the stored value while `resolveVoice()` fell back to another file | `GET /api/voice` returns `settings.voice` already resolved |
+| The download progress bar never disappears | the `download` block rendered whenever it was non-null | render it only while `status === "running"` |
+| Piper install fails on a Debian image | Python shipped without `ensurepip` | fall back to `pip --target` on `PYTHONPATH`; never require a system-wide install |
+| The Piper server keeps the old port after a change | `piper_server.py` was already listening | `updateSettings()` restarts the server when `port` changes |
+| A stray `piper_server.py` survives a crash | the pid file was trusted blindly | `ensure()` probes `/health` and the pid before reusing; `stop()` kills the recorded pid |
+| The first answer after boot has no audio | `voiceManager.init()` was awaited before the listener | it is `void`-ed at boot; `speak()` starts the server on demand through `ensure()` |
 
 ---
 
@@ -2241,6 +2363,16 @@ keep every provider the UI offers, keep the tools out of `SUB_AGENT_BLOCKED_TOOL
 smoke program), and `styles/features/generative-ui.css`. Keep the renderer behind the `lazy()` boundary, keep
 the fence splitter streaming-safe, keep `onSendMessage` out of the composer draft, keep `Query()`/`Mutation()`
 out of the prompt, and verify a real answer renders and reacts (slider/checkbox/form) before shipping.
+
+**Changing voice / speech** → `src/voice/*` (installer, server + `piper_server.py`, catalogue, speech,
+settings), `src/tools/generate_speech/` (+ test, `ALL_TOOLS`, `ToolSpecFeatures.speech`,
+`SUB_AGENT_BLOCKED_TOOLS`, `ACP_BLOCKED_TOOLS`), `src/agents/agent.ts` (`speech` option, `voiceReady`,
+`narrate`), `src/server/routes/voice.ts` + `src/server/index.ts` (mount, init, shutdown),
+`src/session/events.ts` (`speech` + `materialize`), `webui/src/lib/stream.ts`, `SpeechCard.tsx`,
+`VoiceSettings.tsx`, `Messages.tsx`, Settings → Voice, `styles/features/voice.css`. Keep narration
+best-effort (never fatal), keep one clip per turn (`spokeWithTool`), keep snapshots non-autoplaying, keep
+`materialize()`/`stream.ts` in sync, and keep the master switch hiding both the narration and the tool.
+Verify with `npm test` and the manual recipe in §10.
 
 **Shipping** → `npm run typecheck && npm test && (cd webui && npm run build)`, then
 `./stop.sh && ./start.sh` and walk the manual checklist in §10.

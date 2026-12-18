@@ -30,6 +30,8 @@ export const SUB_AGENT_BLOCKED_TOOLS = new Set([
   "schedule_control",
   "schedule_run_now",
   "schedule_delete",
+  // The audio player lives in the main chat, so a sub-agent cannot deliver a spoken answer.
+  "generate_speech",
   // External ACP agents are user-facing connections: only the main agent may manage or call them.
   "list_available_acp_agents",
   "connect_acp_agents",

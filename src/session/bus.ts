@@ -34,7 +34,8 @@ export interface GlobalEvent {
     | "team_chat"
     | "mcp"
     | "schedule"
-    | "schedule_run";
+    | "schedule_run"
+    | "voice";
   sessionId?: string;
   status?: string;
   title?: string;

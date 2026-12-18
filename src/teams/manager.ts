@@ -498,6 +498,7 @@ class TeamChatManager {
       maxTokens: model.maxOutput ?? null,
       memory: false,
       autoTitle: false,
+      speech: false,
       parentKind: "team",
       team: this.toolRuntime(chat, teamName),
     };

@@ -67,6 +67,11 @@ import type {
   SubAgentsResponse,
   SubAgentToolInfo,
   WorkspaceFile,
+  VoiceResponse,
+  VoiceSettings,
+  VoiceStatus,
+  DownloadedVoice,
+  SpeechClip,
   WorkspaceListing,
 } from "./types.ts";
 
@@ -374,6 +379,32 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+
+  voice: () => request<VoiceResponse>("/voice"),
+  refreshVoiceCatalog: () => request<VoiceResponse>("/voice?catalog=refresh"),
+  installVoice: () =>
+    request<{ started: boolean; alreadyRunning: boolean }>("/voice/install", { method: "POST" }),
+  uninstallVoice: () => request<VoiceResponse>("/voice/uninstall", { method: "POST" }),
+  startVoiceServer: () => request<{ server: VoiceStatus["server"] }>("/voice/start", { method: "POST" }),
+  stopVoiceServer: () => request<{ status: VoiceStatus }>("/voice/stop", { method: "POST" }),
+  restartVoiceServer: () => request<{ server: VoiceStatus["server"] }>("/voice/restart", { method: "POST" }),
+  saveVoiceSettings: (patch: Partial<VoiceSettings>) =>
+    request<{ settings: VoiceSettings; status: VoiceStatus }>("/voice/settings", {
+      method: "PUT",
+      body: JSON.stringify(patch),
+    }),
+  downloadVoice: (voice: string) =>
+    request<{ voice: DownloadedVoice; voices: DownloadedVoice[]; view: VoiceResponse }>("/voice/voices/download", {
+      method: "POST",
+      body: JSON.stringify({ voice }),
+    }),
+  deleteVoice: (id: string) =>
+    request<{ deleted: boolean; voices: DownloadedVoice[]; settings: VoiceSettings }>(
+      `/voice/voices/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ),
+  previewVoice: (body: { text?: string; voice?: string }) =>
+    request<SpeechClip>("/voice/preview", { method: "POST", body: JSON.stringify(body) }),
 
   dirs: (path?: string) => request<DirListing>(`/fs/list${path ? `?path=${encodeURIComponent(path)}` : ""}`),
   mkdir: (path: string, name: string) => request<{ ok: boolean; path: string }>("/fs/mkdir", { method: "POST", body: JSON.stringify({ path, name }) }),

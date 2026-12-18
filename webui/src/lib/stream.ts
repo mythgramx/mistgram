@@ -5,6 +5,7 @@ import type {
   MessageView,
   QueuedPrompt,
   SessionMeta,
+  SpeechClip,
   SessionStatus,
   Snapshot,
   ToolCallView,
@@ -371,6 +372,25 @@ export class SessionStream {
         call.acpAgentName = payload.agent;
         call.acpAgentLogo = payload.logoUrl ?? null;
         this.updateTool(call);
+        break;
+      }
+      case "speech": {
+        const clip: SpeechClip = {
+          id: payload.id,
+          mode: payload.mode === "reply" ? "reply" : "tool",
+          url: payload.url,
+          path: payload.path ?? null,
+          text: payload.text ?? "",
+          voice: payload.voice ?? "",
+          durationMs: Number(payload.durationMs ?? 0) || 0,
+          sizeBytes: Number(payload.sizeBytes ?? 0) || 0,
+          autoPlay: Boolean(payload.autoPlay),
+          toolCallId: payload.toolCallId,
+        };
+        const owner = [...this.messages].reverse().find((message) => message.role === "assistant");
+        if (!owner) break;
+        if (owner.speech?.some((existing) => existing.id === clip.id)) break;
+        this.update(owner.id, (message) => ({ speech: [...(message.speech ?? []), clip] }));
         break;
       }
       case "attached_files": {

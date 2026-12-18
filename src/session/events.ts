@@ -210,6 +210,24 @@ export type AgentEvent =
       status: "pending" | "connected" | "failed" | "timeout" | "needs_auth";
       message?: string;
     }
+  | {
+      /**
+       * A generated audio clip. `mode: "tool"` comes from `generate_speech`, `mode: "reply"` from the
+       * automatic narration of a finished answer; both render as a player at the end of the turn.
+       */
+      type: "speech";
+      id: string;
+      mode: "tool" | "reply";
+      url: string;
+      /** File written for the user (tool calls only). */
+      path: string | null;
+      text: string;
+      voice: string;
+      durationMs: number;
+      sizeBytes: number;
+      autoPlay?: boolean;
+      toolCallId?: string;
+    }
   | { type: "error"; message: string }
   | { type: "title"; title: string };
 
@@ -271,6 +289,20 @@ export interface ToolCallView {
   mcp?: McpConnectState;
 }
 
+/** One playable clip attached to a turn. */
+export interface SpeechClipView {
+  id: string;
+  mode: "tool" | "reply";
+  url: string;
+  path: string | null;
+  text: string;
+  voice: string;
+  durationMs: number;
+  sizeBytes: number;
+  autoPlay?: boolean;
+  toolCallId?: string;
+}
+
 export interface MessageView {
   id: string;
   role: "user" | "assistant";
@@ -290,6 +322,8 @@ export interface MessageView {
   error?: string;
   /** Hidden after a retry; kept in the event log so the transcript stays append-only. */
   superseded?: boolean;
+  /** Audio generated during this turn, played and shown after the answer. */
+  speech?: SpeechClipView[];
 }
 
 /**
@@ -574,6 +608,33 @@ export function materialize(events: { seq: number; type: string; data: string; t
             message: payload.message,
           };
         }
+        break;
+      }
+      case "speech": {
+        const clip: SpeechClipView = {
+          id: payload.id,
+          mode: payload.mode === "reply" ? "reply" : "tool",
+          url: payload.url,
+          path: payload.path ?? null,
+          text: payload.text ?? "",
+          voice: payload.voice ?? "",
+          durationMs: Number(payload.durationMs ?? 0) || 0,
+          sizeBytes: Number(payload.sizeBytes ?? 0) || 0,
+          // A replay never starts playback: only a clip that arrives live may auto-play.
+          toolCallId: payload.toolCallId,
+        };
+        const owner = messages[messages.length - 1];
+        if (owner?.role === "assistant") owner.speech = [...(owner.speech ?? []), clip];
+        else
+          messages.push({
+            id: `speech_${payload.id}`,
+            role: "assistant",
+            text: "",
+            done: true,
+            createdAt: ev.ts,
+            endedAt: ev.ts,
+            speech: [clip],
+          });
         break;
       }
       case "message_end": {

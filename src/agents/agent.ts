@@ -64,6 +64,11 @@ export interface AgentOptions {
   parentKind?: "chat" | "team";
   /** Present only for a multi-agent team agent; exposes the three team tools. */
   team?: TeamToolRuntime;
+  /**
+   * Read each finished answer aloud with the local Piper voice. Team agents turn this off: a
+   * member's report is an internal message, not something to speak to the user.
+   */
+  speech?: boolean;
 }
 
 interface AccumulatedToolCall {
@@ -208,6 +213,10 @@ export class Agent {
           ? (this.contextSettings?.slidingThreshold ?? null)
           : null;
 
+    /** Set when the model called `generate_speech` itself, so the answer is not narrated twice. */
+    let spokeWithTool = false;
+    const speechReady = this.opts.speech === false ? false : await this.voiceReady();
+
     while (true) {
       if (session.controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
 
@@ -217,7 +226,7 @@ export class Agent {
         this.opts.allowedTools ?? undefined,
         undefined,
         undefined,
-        { memory: memoryEnabled, team: Boolean(this.opts.team) },
+        { memory: memoryEnabled, team: Boolean(this.opts.team), speech: speechReady },
       );
       const toolsTokens = Math.ceil(JSON.stringify(tools).length / 4);
 
@@ -350,13 +359,17 @@ export class Agent {
       };
       if (assistantMessage.content || calls.length) session.conversation.push(assistantMessage);
 
-      if (!calls.length) return;
+      if (!calls.length) {
+        await this.narrate(assistantText.join(""), spokeWithTool);
+        return;
+      }
 
       for (const call of calls) {
         session.emit({ type: "tool_call", messageId, toolCallId: call.id, name: call.name, args: call.args });
       }
 
       const results = await this.executeCalls(calls);
+      if (calls.some((call) => call.name === "generate_speech")) spokeWithTool = true;
 
       for (let i = 0; i < calls.length; i++) {
         const call = calls[i];
@@ -394,6 +407,37 @@ export class Agent {
           text: note.text,
         });
       }
+    }
+  }
+
+  /** Whether Piper is installed, so `generate_speech` is offered only when it can work. */
+  private async voiceReady(): Promise<boolean> {
+    try {
+      const { voiceManager } = await import("../voice/index.ts");
+      return await voiceManager.isInstalled();
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Read the finished answer aloud with the local Piper voice.
+   *
+   * Best effort by design: a missing voice, a stopped server or an aborted turn must never turn a
+   * successful reply into a failed one, so every error is logged and swallowed.
+   */
+  private async narrate(text: string, spokeWithTool: boolean): Promise<void> {
+    if (this.opts.speech === false || spokeWithTool) return;
+    if (!text.trim() || this.session.controller.signal.aborted) return;
+    try {
+      const { voiceManager } = await import("../voice/index.ts");
+      await voiceManager.speakReply({
+        text,
+        emit: (event) => this.session.emit(event),
+        signal: this.session.controller.signal,
+      });
+    } catch (err) {
+      log.debug(`reply narration skipped: ${(err as Error).message}`);
     }
   }
 

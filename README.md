@@ -58,6 +58,9 @@ when the tab closes, and the UI attaches to a live event stream with gap-free re
   with DuckDuckGo, Tavily, Exa, SerpAPI and Firecrawl. Works with no key: DuckDuckGo answers first and
   Bing takes over automatically when DuckDuckGo blocks automated traffic. Pick a provider and store its
   key in Settings → Search.
+- **Spoken answers.** A local [Piper](https://github.com/OHF-Voice/piper1-gpl) engine reads each reply
+  aloud and shows a player at the end of the turn, and the agent can speak on demand with
+  `generate_speech`. Nothing leaves the machine, and it can be switched off in Settings → Voice.
 
 ---
 
@@ -66,6 +69,8 @@ when the tab closes, and the UI attaches to a live event stream with gap-free re
 - **Node.js ≥ 22.5** (uses the built-in `node:sqlite`). Node 24+ recommended.
 - macOS, Linux or Windows (Git Bash/WSL for the `.sh` scripts; `npm` scripts work natively).
 - An OpenAI-compatible endpoint, or a local runtime such as Ollama or LM Studio.
+- *Optional:* Python 3.9+ for spoken answers. Settings → Voice installs `piper-tts` into its own
+  environment inside `.mistgram/voice` — nothing is installed system-wide.
 
 ---
 
@@ -324,6 +329,37 @@ plans = [{name: "Free", seats: 1}, {name: "Team", seats: 10}]
 The prompt that teaches the model the syntax is generated from the renderer's own library, so the two can
 never drift: `npm run gen:ui-prompt` rewrites `src/agents/prompt/generative-ui.md`.
 
+### Voice (Piper TTS)
+
+Mistgram can read its answers aloud with [Piper](https://github.com/OHF-Voice/piper1-gpl), a small neural
+text-to-speech engine that runs on your machine. No cloud service, no API key, no audio leaving the box.
+
+- **Install once.** Settings → **Voice** → *Install Piper*. It detects `python3` (or `MISTGRAM_PYTHON`),
+  creates a virtual environment in `.mistgram/voice/env`, installs `piper-tts` from PyPI and starts a
+  small local HTTP server. Debian images without `ensurepip` fall back to a `pip --target` folder. If
+  Python is missing you get the exact install hint instead of a stack trace.
+- **Pick a voice.** The catalogue lists every published Piper voice with language, quality, sample rate
+  and size; download one (or several) and select it. Voices are stored in `.mistgram/voice/voices`, so
+  they survive a reinstall. A Dutch, German, Arabic, Chinese… voice works the same way.
+- **Every answer is spoken.** When a turn finishes, the reply is converted to audio and attached to the
+  turn as a **Spoken answer** player: play/pause, seek, download, and the voice it used. It starts by
+  itself (browsers only allow that after you have interacted with the page, which you have by typing the
+  prompt). Long answers are trimmed to a configurable limit; code blocks, tables, URLs and Markdown
+  noise are stripped before speaking.
+- **The agent can speak on demand.** `generate_speech` takes the text to read and an absolute output
+  directory, writes a `.wav` there and shows a **Generated voice** player in the chat. Answers that used
+  the tool are not narrated a second time.
+- **Tune it.** Settings → Voice has the master switch (*Read answers aloud*), *Play automatically*, the
+  voice list, a *Test voice* button, and delivery controls: speed, volume, expression, pause between
+  sentences. Server start/stop/restart, uninstall and the install log live on the same page.
+- **Off is off.** With *Read answers aloud* disabled nothing is synthesized, `generate_speech` is not
+  offered to the model, and the settings page says so. With only *Play automatically* disabled the audio
+  is still generated, but the player waits for you.
+- Generated clips are kept in `.mistgram/voice/audio` (newest 240 files, nothing older than a week) and
+  served from `/api/voice/audio/<file>`. A replay after a refresh never starts playback on its own.
+- ACP editor sessions and team agents do not narrate: an editor has no player, and a teammate's report is
+  an internal message.
+
 ### ACP (Agent Client Protocol)
 
 Mistgram is an ACP agent, so editors that speak the protocol — Zed, JetBrains IDEs with the ACP
@@ -457,6 +493,7 @@ src/
   agents/            ReAct loop (agent.ts) + prompt/system-prompt.md
   db/                node:sqlite connection, schema, typed statements (repo.ts)
   datadir/           .mistgram creation, uploads, path helpers
+  voice/             Piper TTS: installer, managed server, voice catalogue, speech synthesis
   providers/         one file per built-in provider + registry, service, streaming client, metadata
   server/            Express app, SSE, static hosting, routes/{sessions,providers,settings,fs,uploads,models}
   session/           event log, in-process bus, session runtime, manager
@@ -521,6 +558,14 @@ the client re-reads the snapshot. Result: refresh → instant history → live c
 | POST | `/api/fs/default` | set default workspace |
 | POST | `/api/uploads?session=` | multipart upload |
 | GET | `/api/models/search?q=` | search the model catalog |
+| GET | `/api/voice` | voice status, settings, downloaded voices, catalogue (`?catalog=refresh` refetches) |
+| PUT | `/api/voice/settings` | enable, auto-play, voice, speed/volume/expression/pause |
+| POST | `/api/voice/install` · `/uninstall` | install `piper-tts` into the managed environment / remove it |
+| POST | `/api/voice/start` · `/stop` · `/restart` | control the local Piper server |
+| POST | `/api/voice/voices/download` | download a voice from the catalogue |
+| DELETE | `/api/voice/voices/:id` | delete a downloaded voice |
+| POST | `/api/voice/preview` | synthesize a short sample (Settings → Test voice) |
+| GET | `/api/voice/audio/:file` | generated WAV (supports Range requests for seeking) |
 | WS | `/api/ws` | global session status/title stream |
 | WS | `/api/terminal?id=&cwd=&cols=&rows=` | persistent PTY shell (input, resize, restart, output replay) |
 
@@ -578,6 +623,7 @@ All tools require absolute paths and run locally on your machine.
 | `read_image` | Load an image for the model (vision) |
 | `scan_qr_code` | Decode QR codes from an image |
 | `fetch_text_from_image` | OCR an image with `tesseract.js` |
+| `generate_speech` | Read text aloud with the local Piper voice, save the WAV to an absolute directory and show a player |
 | `web_search` | Search the web through DuckDuckGo (Bing fallback), Tavily, Exa or SerpAPI |
 | `image_search` | Find images and return their URLs (Tavily, SerpAPI, DuckDuckGo with Bing fallback) |
 | `github_repository_search` | Search GitHub repositories with the full search syntax |
@@ -661,6 +707,9 @@ Created automatically next to where you launch the app:
   skills/<name>/          saved skill files, including SKILL.md
   memory/memory.json      memory registry; MEMORY.md, USER.md, SOUL.md, TEMP-MEMORY.md + custom files
   knowledge/knowledge.json  knowledge registry; one folder per entry with KNOWLEDGE.md and files/
+  voice/env/              managed Python environment with piper-tts (optional feature)
+  voice/voices/           downloaded Piper voices (<id>.onnx + .onnx.json)
+  voice/audio/            generated speech clips served to the chat player
 ```
 
 Existing installs are migrated automatically on first start: `.mythgram/` is renamed to `.mistgram/`
@@ -698,6 +747,12 @@ environment variables are still accepted. Browser drafts, sidebar widths and ter
   model row.
 - **ACP client cannot start the agent** — run `npx --yes mistgram --help` in a terminal; it must print
   the usage text. If it says no model is configured, pick one in Settings → Models.
+- **Voice install says Python was not found** — install Python 3.9+ (`python3 --version`), or point
+  `MISTGRAM_PYTHON` at an interpreter, then press *Install Piper* again.
+- **No audio plays after an answer** — the browser blocks sound until you interact with the page, and
+  *Play automatically* may be off. Press play on the card, or check Settings → Voice.
+- **"No Piper voice is downloaded"** — install Piper, then download a voice from the catalogue; the
+  first download becomes the active voice.
 - **Port already in use** — `./stop.sh`, `npm run daemon:stop --force`, or run with
   `BACKEND_PORT=1001 WEB_PORT=2001 ./start.sh`.
 - **The app is not running after a reboot** — `npm run daemon:status`; if the boot service is missing,

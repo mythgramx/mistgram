@@ -34,6 +34,7 @@ import { ceosRouter } from "./routes/ceos.ts";
 import { teamsRouter } from "./routes/teams.ts";
 import { automationsRouter } from "./routes/automations.ts";
 import { automationHooksRouter } from "./routes/automationHooks.ts";
+import { voiceRouter } from "./routes/voice.ts";
 import { syncAcpConfig } from "../acp/store.ts";
 import { handleTerminalSocket } from "./terminal.ts";
 import { ensureSkillsStore } from "../skills/index.ts";
@@ -56,6 +57,7 @@ import { contextRunManager } from "../context/compact/manager.ts";
 import { memoryAgentManager } from "../memory/agent/manager.ts";
 import { teamChatManager } from "../teams/manager.ts";
 import { scheduleManager } from "../schedules/manager.ts";
+import { voiceManager } from "../voice/index.ts";
 import { createLogger } from "../util/logger.ts";
 import { terminals } from "../terminal/index.ts";
 
@@ -116,6 +118,8 @@ async function main() {
   await memoryAgentManager.init();
   await teamChatManager.init();
   await scheduleManager.init();
+  // Never awaited: a first Piper start loads onnxruntime and must not delay the HTTP listener.
+  void voiceManager.init().catch((err) => log.warn(`voice init failed: ${(err as Error).message}`));
   await refreshConnectedToolkits().catch((err) => log.warn(`connector tools not loaded: ${(err as Error).message}`));
   void refreshMcpConnections().catch((err) => log.warn(`MCP servers not connected: ${(err as Error).message}`));
 
@@ -189,6 +193,7 @@ async function main() {
   app.use("/api/teams", teamsRouter);
   app.use("/api/ceos", ceosRouter);
   app.use("/api/automations", automationsRouter);
+  app.use("/api/voice", voiceRouter);
 
   const webuiDist = join(datadir.root, "webui", "dist");
   if (existsSync(join(webuiDist, "index.html"))) {
@@ -280,6 +285,7 @@ async function main() {
       await memoryAgentManager.shutdown();
       await teamChatManager.shutdown();
       await scheduleManager.shutdown();
+      await voiceManager.shutdown();
       await db.close();
     } catch (err) {
       log.error(`shutdown error: ${(err as Error).message}`);

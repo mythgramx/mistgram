@@ -105,3 +105,6 @@
 
 /* Automations: schedules, webhooks and their run history */
 @import "./features/automations.css";
+
+/* Voice: Piper engine settings and the generated-audio player */
+@import "./features/voice.css";

@@ -19,6 +19,7 @@ import type {
   Design,
   MessageView,
   SlideProject,
+  SpeechClip,
   ToolCallView,
 } from "../lib/types.ts";
 import { api } from "../lib/api.ts";
@@ -31,6 +32,7 @@ import { GenerativeUi } from "./GenerativeUi.tsx";
 import { splitGenerativeSegments } from "../lib/generative-ui/segments.ts";
 import { stateStorageKey } from "../lib/generative-ui/state.ts";
 import {
+  AudioLines,
   Bandage,
   Bot,
   Boxes,
@@ -75,6 +77,7 @@ import { AttachedFileCards } from "./AttachedFileCards.tsx";
 import { UserInputCard } from "./UserInputCard.tsx";
 import { ConnectorConnectCard } from "./ConnectorConnectCard.tsx";
 import { McpConnectCard } from "./McpConnectCard.tsx";
+import { SpeechCard } from "./SpeechCard.tsx";
 
 function prettyArgs(args: string): string {
   try {
@@ -158,6 +161,8 @@ function ToolGlyph({ name, size = 16 }: { name: string; size?: number }) {
       return <Image size={size} />;
     case "fetch_text_from_image":
       return <ScanText size={size} />;
+    case "generate_speech":
+      return <AudioLines size={size} />;
     case "scan_qr_code":
       return <QrCode size={size} />;
     case "glob":
@@ -1637,6 +1642,35 @@ function presentedArtifactIds(messages: MessageView[]): string[] {
   return [...ids];
 }
 
+/** Audio clips generated in this turn, in generation order. */
+function speechClipsForTurn(messages: MessageView[]): SpeechClip[] {
+  const clips: SpeechClip[] = [];
+  const seen = new Set<string>();
+  for (const message of messages) {
+    for (const clip of message.speech ?? []) {
+      if (seen.has(clip.id)) continue;
+      seen.add(clip.id);
+      clips.push(clip);
+    }
+  }
+  return clips;
+}
+
+const SpeechCards = memo(function SpeechCards({ clips }: { clips: SpeechClip[] }) {
+  if (!clips.length) return null;
+  return (
+    <div className="speech-cards">
+      {clips.map((clip, index) => (
+        <SpeechCard
+          key={clip.id}
+          clip={clip}
+          autoPlay={index === clips.length - 1 && Boolean(clip.autoPlay)}
+        />
+      ))}
+    </div>
+  );
+});
+
 /** Files attached by attach_files calls in this turn, deduped by attachment id. */
 function attachedFilesForTurn(messages: MessageView[]): AttachedFile[] {
   const files = new Map<string, AttachedFile>();
@@ -1735,6 +1769,7 @@ function AssistantTurn({
   const designIds = presentedDesignIds(visible);
   const artifactIds = presentedArtifactIds(visible);
   const attachedFiles = attachedFilesForTurn(visible);
+  const speechClips = speechClipsForTurn(visible);
   const subAgentRuns = subAgentCalls(visible);
   const acpAgentRuns = acpCalls(visible);
   const connectors = connectorStates(visible);
@@ -1826,6 +1861,7 @@ function AssistantTurn({
       <McpCards servers={mcps} />
       <SubAgentCards runs={subAgentRuns} onOpen={onOpenSubAgents} />
       <AcpAgentCards runs={acpAgentRuns} onOpen={onOpenAcpAgents} />
+      <SpeechCards clips={speechClips} />
 
       {active && <Working />}
       {stopped && <div className="assistant-note">Stopped</div>}

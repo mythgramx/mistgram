@@ -141,6 +141,20 @@ export interface ToolCallView {
   mcp?: McpConnectState;
 }
 
+/** One playable audio clip attached to a turn. */
+export interface SpeechClip {
+  id: string;
+  mode: "tool" | "reply";
+  url: string;
+  path: string | null;
+  text: string;
+  voice: string;
+  durationMs: number;
+  sizeBytes: number;
+  autoPlay?: boolean;
+  toolCallId?: string;
+}
+
 export interface MessageView {
   id: string;
   role: "user" | "assistant";
@@ -159,6 +173,8 @@ export interface MessageView {
   fromName?: string;
   error?: string;
   superseded?: boolean;
+  /** Audio generated during this turn, played and shown after the answer. */
+  speech?: SpeechClip[];
 }
 
 export interface ContextLast {
@@ -1186,4 +1202,95 @@ export interface AutomationDraft {
   trigger: ScheduleTrigger;
   webhook: ScheduleWebhook | null;
   maxRuntimeMinutes: number;
+}
+
+export interface VoiceSettings {
+  enabled: boolean;
+  autoSpeak: boolean;
+  voice: string | null;
+  lengthScale: number;
+  noiseScale: number;
+  noiseWScale: number;
+  volume: number;
+  sentenceSilence: number;
+  speakerId: number | null;
+  port: number;
+  maxChars: number;
+}
+
+export interface VoiceServerState {
+  running: boolean;
+  port: number | null;
+  baseUrl: string | null;
+  pid: number | null;
+  startedAt: number | null;
+  piperVersion: string | null;
+  external: boolean;
+  error: string | null;
+}
+
+export interface VoiceDownloadState {
+  voice: string;
+  status: "running" | "done" | "error";
+  received: number;
+  total: number;
+  error: string | null;
+}
+
+export interface VoiceStatus {
+  installed: boolean;
+  installing: boolean;
+  phase: string;
+  progress: number | null;
+  piperVersion: string | null;
+  python: string | null;
+  pythonVersion: string | null;
+  mode: "venv" | "target" | null;
+  server: VoiceServerState;
+  download: VoiceDownloadState | null;
+  error: string | null;
+  log: string[];
+  voicesDir: string;
+  audioDir: string;
+  envDir: string;
+  scriptPath: string;
+}
+
+export interface DownloadedVoice {
+  id: string;
+  sampleRate: number;
+  numSpeakers: number;
+  speakers: { id: number; name: string }[];
+  language: { code: string; nameEnglish: string; nameNative: string };
+  sizeBytes: number;
+}
+
+export interface VoiceCatalogEntry {
+  id: string;
+  name: string;
+  quality: string;
+  numSpeakers: number;
+  language: {
+    code: string;
+    family: string;
+    region: string;
+    nameEnglish: string;
+    nameNative: string;
+    countryEnglish: string;
+  };
+  sizeBytes: number;
+  files: { path: string; sizeBytes: number }[];
+  aliases: string[];
+}
+
+export interface VoiceResponse {
+  status: VoiceStatus;
+  settings: VoiceSettings;
+  voices: DownloadedVoice[];
+  catalog: {
+    entries: VoiceCatalogEntry[];
+    fetchedAt: number | null;
+    source: "network" | "cache" | "empty";
+    error: string | null;
+  };
 }

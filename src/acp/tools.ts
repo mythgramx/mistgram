@@ -11,6 +11,8 @@ export const ACP_BLOCKED_TOOLS = new Set([
   "present_design",
   "present_slides",
   "embed_url",
+  // Audio playback and the Piper install belong to the app's chat, not to an editor session.
+  "generate_speech",
   "list_available_application_connectors",
   "connect_applications_connectors",
   "connect_local_mcp_server",

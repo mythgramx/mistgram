@@ -169,6 +169,8 @@ export function createAcpApp(runtime: AcpRuntime): AcpAppHandle {
           reasoningEffort: runtime.reasoningEffort,
           temperature: runtime.temperature,
           maxTokens: runtime.maxTokens,
+          // An editor has no chat player, so a spoken copy of every answer would be dead weight.
+          speech: false,
         };
         await new Agent(session, opts).run();
         if (session.controller.signal.aborted) return { stopReason: "cancelled" as const };

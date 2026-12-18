@@ -14,6 +14,7 @@ import { applyPatch } from "./apply_patch/tool.ts";
 import { readImage } from "./read_image/tool.ts";
 import { scanQrCode } from "./scan_qr_code/tool.ts";
 import { fetchTextFromImage } from "./fetch_text_from_image/tool.ts";
+import { generateSpeech } from "./generate_speech/tool.ts";
 import { webSearchTool } from "./web_search/tool.ts";
 import { imageSearchTool } from "./image_search/tool.ts";
 import { githubRepositorySearchTool } from "./github_repository_search/tool.ts";
@@ -83,6 +84,7 @@ export const ALL_TOOLS: ToolDef[] = [
   readImage,
   scanQrCode,
   fetchTextFromImage,
+  generateSpeech,
   webSearchTool,
   imageSearchTool,
   githubRepositorySearchTool,
@@ -150,6 +152,8 @@ export interface ToolSpecFeatures {
   memory?: boolean;
   /** When false, the three multi-agent coordination tools are not offered. */
   team?: boolean;
+  /** When false, `generate_speech` is not offered (Piper is not installed). */
+  speech?: boolean;
 }
 
 export function toolSpecs(
@@ -163,6 +167,7 @@ export function toolSpecs(
   const base = ALL_TOOLS.filter((t) => (t.name === "read_image" ? model.vision !== false : true))
     .filter((t) => (t.name === "memory_search" ? features?.memory !== false : true))
     .filter((t) => (TEAM_TOOL_NAMES.has(t.name) ? features?.team === true : true))
+    .filter((t) => (t.name === "generate_speech" ? features?.speech !== false : true))
     .filter((t) => !allow || allow.has(t.name))
     .map((t) => ({
       type: "function" as const,

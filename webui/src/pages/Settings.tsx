@@ -38,10 +38,12 @@ import {
   Search,
   SlidersHorizontal,
   Trash2,
+  Volume2,
   Upload,
   X,
 } from "lucide-react";
 import { AcpAgentsSettings } from "../components/AcpAgentsSettings.tsx";
+import { VoiceSettingsPanel } from "../components/VoiceSettings.tsx";
 import { WorkspacePicker } from "../components/WorkspacePicker.tsx";
 import { copyText } from "../lib/clipboard.ts";
 import { ProviderLink, providerDomain } from "../components/ProviderLogo.tsx";
@@ -694,6 +696,7 @@ type SettingsTab =
   | "mcp"
   | "acp"
   | "acp-agents"
+  | "voice"
   | "data"
   | "about";
 
@@ -707,6 +710,7 @@ const SETTINGS_TABS: SettingsTab[] = [
   "mcp",
   "acp",
   "acp-agents",
+  "voice",
   "data",
   "about",
 ];
@@ -1338,6 +1342,10 @@ export function SettingsPage({ onChanged }: Props) {
           >
             <Bot size={17} />
             <span>ACP agents</span>
+          </button>
+          <button className={`settings-nav-item${tab === "voice" ? " active" : ""}`} onClick={() => setTab("voice")}>
+            <Volume2 size={17} />
+            <span>Voice</span>
           </button>
           <button className={`settings-nav-item${tab === "data" ? " active" : ""}`} onClick={() => setTab("data")}>
             <Database size={17} />
@@ -2408,6 +2416,7 @@ export function SettingsPage({ onChanged }: Props) {
           )}
 
           {tab === "acp-agents" && <AcpAgentsSettings />}
+          {tab === "voice" && <VoiceSettingsPanel />}
 
           {tab === "acp" && (
             <>
