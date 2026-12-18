@@ -177,6 +177,8 @@ export interface SessionMeta {
   customAgent: string | null;
   /** Set when this chat is a multi-agent team chat. */
   teamId?: string | null;
+  /** Set when an automation started this chat. */
+  scheduleId?: string | null;
   contextWindow: number | null;
   archived: boolean;
   createdAt: number;
@@ -211,6 +213,7 @@ export interface SessionSummary {
   modelId: string | null;
   customAgent: string | null;
   teamId?: string | null;
+  scheduleId?: string | null;
   createdAt: number;
   updatedAt: number;
   totalTokens: number;
@@ -997,4 +1000,120 @@ export interface TeamAgentDraft {
   description: string;
   systemPrompt: string;
   logo: string | null;
+}
+
+// ---- automations ----------------------------------------------------------
+
+export type ScheduleMethod = "normal" | "webhook";
+export type ScheduleTriggerKind = "once" | "interval" | "daily" | "weekly" | "monthly" | "cron";
+export type ScheduleIntervalUnit = "minutes" | "hours" | "days";
+export type WebhookAuthMode = "secret" | "hmac" | "header";
+export type WebhookFilterOperator =
+  | "exists"
+  | "equals"
+  | "not_equals"
+  | "contains"
+  | "starts_with"
+  | "matches";
+export type AutomationRunStatus = "running" | "success" | "error" | "aborted" | "interrupted" | "skipped";
+export type AutomationRunTrigger = "schedule" | "manual" | "webhook" | "test";
+
+export interface ScheduleTrigger {
+  kind: ScheduleTriggerKind;
+  timezone: string;
+  at: string | null;
+  every: number | null;
+  unit: ScheduleIntervalUnit | null;
+  time: string | null;
+  weekdays: number[] | null;
+  dayOfMonth: number | null;
+  expression: string | null;
+  startAt: string | null;
+  endAt: string | null;
+}
+
+export interface ScheduleWebhook {
+  secret: string;
+  authMode: WebhookAuthMode;
+  signatureHeader: string;
+  hmacSecret: string;
+  headerName: string;
+  headerValue: string;
+  methods: ("POST" | "GET")[];
+  eventHeader: string;
+  filter: { path: string; operator: WebhookFilterOperator; value: string } | null;
+  cooldownSeconds: number;
+  maxRunsPerHour: number;
+  idempotencyHeader: string;
+  idempotencyWindowSeconds: number;
+  appendPayload: boolean;
+}
+
+export interface AutomationRun {
+  id: string;
+  scheduleId: string;
+  sessionId: string | null;
+  trigger: AutomationRunTrigger;
+  status: AutomationRunStatus;
+  prompt: string;
+  payload: string | null;
+  error: string | null;
+  idempotencyKey: string | null;
+  startedAt: number;
+  finishedAt: number | null;
+  durationMs: number | null;
+}
+
+export interface Automation {
+  id: string;
+  name: string;
+  description: string;
+  prompt: string;
+  method: ScheduleMethod;
+  enabled: boolean;
+  agent: string | null;
+  workspace: string;
+  trigger: ScheduleTrigger;
+  webhook: ScheduleWebhook | null;
+  maxRuntimeMinutes: number;
+  nextRunAt: number | null;
+  lastRunAt: number | null;
+  lastStatus: AutomationRunStatus | null;
+  lastError: string | null;
+  runCount: number;
+  createdAt: number;
+  updatedAt: number;
+  summary: string;
+  webhookUrl: string | null;
+  activeRun: AutomationRun | null;
+  lastRun: AutomationRun | null;
+}
+
+export interface AutomationsResponse {
+  schedules: Automation[];
+  counts: {
+    total: number;
+    enabled: number;
+    paused: number;
+    normal: number;
+    webhook: number;
+    running: number;
+  };
+  timezone: string;
+  timezones: string[];
+  defaultWorkspace: string;
+  nextRunAt: number | null;
+}
+
+export interface AutomationDraft {
+  name: string;
+  description: string;
+  prompt: string;
+  method: ScheduleMethod;
+  enabled: boolean;
+  agent: string | null;
+  workspace: string;
+  trigger: ScheduleTrigger;
+  webhook: ScheduleWebhook | null;
+  maxRuntimeMinutes: number;
 }

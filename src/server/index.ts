@@ -31,6 +31,8 @@ import { memoryRouter } from "./routes/memory.ts";
 import { knowledgeRouter } from "./routes/knowledge.ts";
 import { ceosRouter } from "./routes/ceos.ts";
 import { teamsRouter } from "./routes/teams.ts";
+import { automationsRouter } from "./routes/automations.ts";
+import { automationHooksRouter } from "./routes/automationHooks.ts";
 import { syncAcpConfig } from "../acp/store.ts";
 import { handleTerminalSocket } from "./terminal.ts";
 import { ensureSkillsStore } from "../skills/index.ts";
@@ -51,6 +53,7 @@ import { subAgentManager } from "../subagents/manager.ts";
 import { contextRunManager } from "../context/compact/manager.ts";
 import { memoryAgentManager } from "../memory/agent/manager.ts";
 import { teamChatManager } from "../teams/manager.ts";
+import { scheduleManager } from "../schedules/manager.ts";
 import { createLogger } from "../util/logger.ts";
 import { terminals } from "../terminal/index.ts";
 
@@ -109,6 +112,7 @@ async function main() {
   await contextRunManager.init();
   await memoryAgentManager.init();
   await teamChatManager.init();
+  await scheduleManager.init();
   await refreshConnectedToolkits().catch((err) => log.warn(`connector tools not loaded: ${(err as Error).message}`));
   void refreshMcpConnections().catch((err) => log.warn(`MCP servers not connected: ${(err as Error).message}`));
 
@@ -126,8 +130,6 @@ async function main() {
 
   const app = express();
   app.disable("x-powered-by");
-  app.use(express.json({ limit: "128mb" }));
-  app.use(express.urlencoded({ extended: true, limit: "128mb" }));
   // OAuth callbacks built by agent tools have no request to derive the host from, so remember the
   // origin the browser actually uses.
   app.use((req, _res, next) => {
@@ -142,6 +144,11 @@ async function main() {
     if (req.method === "OPTIONS") return res.sendStatus(204);
     next();
   });
+  // Webhook signatures are computed over the exact bytes, so this router owns its body parser and
+  // must be mounted before the global JSON parser.
+  app.use("/api/automations/hooks", automationHooksRouter);
+  app.use(express.json({ limit: "128mb" }));
+  app.use(express.urlencoded({ extended: true, limit: "128mb" }));
 
   app.get("/api/health", (_req, res) => {
     res.json({
@@ -177,6 +184,7 @@ async function main() {
   app.use("/api/knowledge", knowledgeRouter);
   app.use("/api/teams", teamsRouter);
   app.use("/api/ceos", ceosRouter);
+  app.use("/api/automations", automationsRouter);
 
   const webuiDist = join(datadir.root, "webui", "dist");
   if (existsSync(join(webuiDist, "index.html"))) {
@@ -266,6 +274,7 @@ async function main() {
       await contextRunManager.shutdown();
       await memoryAgentManager.shutdown();
       await teamChatManager.shutdown();
+      await scheduleManager.shutdown();
       await db.close();
     } catch (err) {
       log.error(`shutdown error: ${(err as Error).message}`);

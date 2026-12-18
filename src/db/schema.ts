@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   custom_agent TEXT,
   team_id TEXT,
   ceo_id TEXT,
+  schedule_id TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   last_seq INTEGER NOT NULL DEFAULT 0,
@@ -376,4 +377,45 @@ CREATE TABLE IF NOT EXISTS team_agent_events (
   ts INTEGER NOT NULL,
   PRIMARY KEY (chat_agent_id, seq)
 ) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS schedules (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  prompt TEXT NOT NULL,
+  method TEXT NOT NULL DEFAULT 'normal',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  agent TEXT,
+  workspace TEXT NOT NULL,
+  trigger_json TEXT NOT NULL,
+  webhook_json TEXT,
+  max_runtime_minutes INTEGER NOT NULL DEFAULT 60,
+  next_run_at INTEGER,
+  last_run_at INTEGER,
+  last_status TEXT,
+  last_error TEXT,
+  run_count INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(enabled, method, next_run_at);
+
+CREATE TABLE IF NOT EXISTS schedule_runs (
+  id TEXT PRIMARY KEY,
+  schedule_id TEXT NOT NULL,
+  session_id TEXT,
+  trigger TEXT NOT NULL,
+  status TEXT NOT NULL,
+  prompt TEXT NOT NULL DEFAULT '',
+  payload TEXT,
+  error TEXT,
+  idempotency_key TEXT,
+  started_at INTEGER NOT NULL,
+  finished_at INTEGER,
+  duration_ms INTEGER
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule ON schedule_runs(schedule_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_schedule_runs_status ON schedule_runs(status, started_at DESC);
 `;

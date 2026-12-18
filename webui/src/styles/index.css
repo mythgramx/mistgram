@@ -101,3 +101,6 @@
 
 /* Generated UI (OpenUI Lang) in assistant messages */
 @import "./features/generative-ui.css";
+
+/* Automations: schedules, webhooks and their run history */
+@import "./features/automations.css";

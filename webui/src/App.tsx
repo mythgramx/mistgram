@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api } from "./lib/api.ts";
 import { connectGlobal, type GlobalWsEvent } from "./lib/ws.ts";
@@ -20,6 +20,11 @@ import { MemoryPage } from "./pages/Memory.tsx";
 import { KnowledgePage } from "./pages/Knowledge.tsx";
 import { MultiAgentPage } from "./pages/MultiAgent.tsx";
 import { SideBySide } from "./pages/SideBySide.tsx";
+import { PageSkeleton } from "./components/PageSkeleton.tsx";
+
+const AutomationsPage = lazy(() =>
+  import("./pages/Automations.tsx").then((module) => ({ default: module.AutomationsPage })),
+);
 
 function ChatRoute(props: Omit<React.ComponentProps<typeof Chat>, "id">) {
   const location = useLocation();
@@ -130,6 +135,14 @@ function Shell() {
         <Route path="/sub-agents" element={<SubAgentsPage />} />
         <Route path="/custom-agents" element={<CustomAgentsPage />} />
         <Route path="/multi-agent" element={<MultiAgentPage />} />
+        <Route
+          path="/automations"
+          element={
+            <Suspense fallback={<PageSkeleton />}>
+              <AutomationsPage />
+            </Suspense>
+          }
+        />
         <Route path="/artifacts" element={<ArtifactsPage />} />
         <Route path="/slides" element={<SlidesPage />} />
         <Route path="/designs" element={<DesignsPage />} />

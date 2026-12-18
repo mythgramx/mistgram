@@ -10,7 +10,9 @@ export interface GlobalWsEvent {
     | "context_run"
     | "memory_run"
     | "team_chat"
-    | "mcp";
+    | "mcp"
+    | "schedule"
+    | "schedule_run";
   sessionId?: string;
   status?: string;
   title?: string;

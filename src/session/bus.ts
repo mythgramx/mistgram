@@ -10,6 +10,8 @@ export interface SessionSummary {
   customAgent: string | null;
   /** Set when this chat is a multi-agent team chat. */
   teamId?: string | null;
+  /** Set when an automation started this chat. */
+  scheduleId?: string | null;
   createdAt: number;
   updatedAt: number;
   totalTokens: number;
@@ -29,7 +31,9 @@ export interface GlobalEvent {
     | "context_run"
     | "memory_run"
     | "team_chat"
-    | "mcp";
+    | "mcp"
+    | "schedule"
+    | "schedule_run";
   sessionId?: string;
   status?: string;
   title?: string;

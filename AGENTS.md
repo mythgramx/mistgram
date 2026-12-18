@@ -63,8 +63,13 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + teams (incl. CEO + prompts) + session suite  (321 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + teams (incl. CEO + prompts) + schedules + daemon + session suite  (351 tests)
 npm run acp                     # ACP agent over stdio (same as `npx --yes mistgram`)
+
+npm run daemon -- start         # supervisor + server detached (survives terminal close / crash / reboot)
+npm run daemon -- status        # state, pids, health, restarts, boot service (--json)
+npm run daemon -- install       # write + enable the boot service (systemd user / launchd / Task Scheduler)
+npm run daemon -- logs          # server log (--supervisor, --lines N, --follow)
 npm run typecheck               # tsc --noEmit for backend AND webui
 npm run lint                    # oxlint src webui/src
 npm run build                   # typecheck + vite build into webui/dist (backend serves it)
@@ -142,6 +147,18 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   ├── agents/
 │   │   ├── agent.ts           ← ReAct loop, tool execution, stream degradation, images
 │   │   └── prompt/system-prompt.md   ← the agent's system prompt (loaded per turn)
+│   ├── daemon/
+│   │   ├── index.ts           ← entry for `npm run daemon` and the installed boot service
+│   │   ├── cli.ts             ← start/stop/restart/status/logs/run/install/uninstall/doctor
+│   │   ├── supervisor.ts      ← owns the server: spawn, health watchdog, backoff, crash-loop breaker, resume
+│   │   ├── service.ts         ← systemd user unit / launchd plist / Windows scheduled task + wrapper
+│   │   ├── command.ts         ← tsx loader resolution, `node --import <loader> <entry>` argument builder
+│   │   ├── proc.ts            ← liveness, SIGTERM→SIGKILL, port listeners (lsof/ss/netstat/fuser//proc), sleep inhibitors
+│   │   ├── state.ts           ← single-instance lock (pid + owner), atomic status.json, heartbeat
+│   │   ├── logs.ts            ← size-capped RotatingLog + tail/follow for `daemon logs`
+│   │   ├── paths.ts           ← `.mistgram/daemon/` layout
+│   │   ├── types.ts           ← DaemonStatus, DaemonState, SupervisorOptions
+│   │   └── daemon.test.ts     ← real child processes: restart, backoff, hang kill, lock, rotation, unit content
 │   ├── datadir/index.ts       ← `.mistgram/` bootstrap, legacy `.mythgram/` migration, paths, default workspace
 │   ├── lsp/
 │   │   ├── client.ts          ← language server over stdio: Content-Length framing, id-correlated requests, doc sync
@@ -173,6 +190,14 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── types.ts           ← ScrapedPage, CrawlOptions
 │   │   ├── index.ts           ← scraper selection + crawl queue
 │   │   └── extract.test.ts    ← extraction and crawl tests over local HTML fixtures
+│   ├── schedules/
+│   │   ├── cron.ts            ← 5-field cron parser + Intl timezone math (DST-safe, no deps)
+│   │   ├── next.ts            ← next-run computation for once/interval/daily/weekly/monthly/cron
+│   │   ├── types.ts           ← trigger/webhook/schedule types, validation, descriptions, secrets
+│   │   ├── webhook.ts         ← payload templating (`{{payload}}`, `{{field:…}}`) and prompt assembly
+│   │   ├── store.ts           ← SQLite schedules + schedule_runs CRUD, run history, crash recovery
+│   │   ├── manager.ts         ← tick loop, run lifecycle, stop, webhook dispatch, test event
+│   │   └── schedules.test.ts  ← cron/timezone/next-run, store, tick, webhook auth/filter/idempotency
 │   ├── skills/
 │   │   └── index.ts           ← skills.json registry, create/copy/import/update/delete, repair
 │   ├── subagents/
@@ -248,7 +273,9 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── terminal.ts        ← `/api/terminal` WebSocket bridge (input, resize, restart, output replay)
 │   │   ├── sse.ts             ← per-session SSE with replay (?after= / Last-Event-ID) + `reset`
 │   │   ├── fsutil.ts          ← directory listing / path validation helpers
-│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,mcp,memory,knowledge,teams,ceos,workspace,browser}.ts
+│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,mcp,memory,knowledge,teams,ceos,automations,automationHooks,workspace,browser}.ts
+│   │       automations.ts     ← schedule CRUD, run/stop/enable/duplicate/rotate/test, runs, preview
+│   │       automationHooks.ts ← public webhook endpoint, mounted before express.json (raw body for HMAC)
 │   ├── util/
 │   │   ├── ids.ts             ← newId() (crypto, no modulo bias), 30-char session ids
 │   │   ├── async.ts           ← sleep, Mutex, mapLimit, withTimeout
@@ -271,6 +298,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         ├── pages/Memory.tsx   ← memory files: list/search, create/edit/delete, first-request toggle, settings banner
         ├── pages/Knowledge.tsx ← knowledge base: entries with files, add via upload/docs/curl/text, file preview
         ├── pages/MultiAgent.tsx ← team list + team editor (leader, Add team member, unlimited members)
+        ├── pages/Automations.tsx ← lazy page: schedule/webhook cards, trigger + webhook editor, run history
         ├── pages/Skills.tsx   ← skill manager: create/edit/rename/delete/import/repair
         ├── pages/SubAgents.tsx ← sub-agent manager: create/edit/delete, tool allow-list, system-prompt upload
         ├── pages/CustomAgents.tsx ← custom-agent manager: create/edit/delete, tool selection, prompt upload, start chat
@@ -320,6 +348,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         │   ├── ChatMenu.tsx   ← 380px chat-details flyout: status/workspace/provider/model/times/tokens, copy, rename, pin, delete
         │   ├── WorkspacePicker.tsx ← folder browser with absolute paths, "use as default"
         │   ├── Logo.tsx       ← inline masked app mark used by the rail and sidebar
+        │   ├── PageSkeleton.tsx ← lazy-page fallback skeleton (cards + page head)
         ├── lib/
         │   ├── api.ts         ← typed fetch wrapper for every endpoint
         │   ├── clipboard.ts   ← copy helper with a `document.execCommand` fallback
@@ -439,7 +468,7 @@ Tables (`src/db/schema.ts`, all `WITHOUT ROWID`):
 
 | Table | PK | Notes |
 | --- | --- | --- |
-| `sessions` | `id` | title, workspace, status, provider_id, model_id, custom_agent, timestamps, `last_seq`, `persisted_seq`, token counters, `context_window`, `archived`, `error` |
+| `sessions` | `id` | title, workspace, status, provider_id, model_id, custom_agent, `schedule_id`, timestamps, `last_seq`, `persisted_seq`, token counters, `context_window`, `archived`, `error` |
 | `events` | `(session_id, seq)` | append-only log: `type`, `data` (JSON), `ts`. Rows ≈ chunks, not tokens |
 | `providers` | `id` | name, base_url, api_key, kind, models_url, headers (JSON), is_custom, enabled, reasoning_enabled, reasoning_effort |
 | `models` | `(provider_id, model_id)` | cached metadata + manual overrides (`context_window`, `max_output`, prices, `vision`, `reasoning`, `tools`, `source`) |
@@ -489,7 +518,8 @@ by `materialize()` in `src/session/events.ts`.
   `persisted_seq`, the server emits `event: reset` and closes; the client re-snapshots. Subscription is
   registered **before** reading so no event can slip through the gap.
 * **Global bus** (`src/session/bus.ts`): `sessions`, `session_status`, `title`, `session_created`,
-  `session_deleted` → `/api/ws`.
+  `session_deleted`, `schedule`, `schedule_run` → `/api/ws`. Automations use the last two to refresh
+  the Automations page without polling.
 
 ### 6.5 Agent (`src/agents/agent.ts`)
 
@@ -1125,6 +1155,112 @@ and each leader keeps running its own members exactly as in a team chat. The hie
   the normal `Chat` page with a `Briefcase` badge: the left rail lists the CEO, then **only the team
   leaders**; opening a leader drops its members down beneath it (`TeamAgentRail.tsx`, `openTeams` state).
 
+### 6.18 Automations: schedules and webhooks (`src/schedules/`)
+
+An automation is a stored prompt plus a trigger. Firing it creates a **normal chat** with that prompt, so
+streaming, refresh replay, abort, queue, context management, export and the sidebar work unchanged.
+
+* **Storage.** `schedules` (name, description, prompt, method `normal|webhook`, enabled, agent, workspace,
+  `trigger_json`, `webhook_json`, `max_runtime_minutes`, `next_run_at`, `last_run_at`, `last_status`,
+  `last_error`, `run_count`) and `schedule_runs` (status, trigger `schedule|manual|webhook|test`,
+  `session_id`, prompt, payload, `idempotency_key`, error, timings). `sessions.schedule_id` links a run's
+  chat back to its automation, which is what puts the calendar icon on that sidebar row.
+* **Triggers** (`types.ts`, `next.ts`): `once`, `interval`, `daily`, `weekly`, `monthly`, `cron`. Every
+  trigger carries an IANA `timezone` and optional `startAt` / `endAt`. `cron.ts` is dependency-free: it
+  parses the five fields (ranges, steps, lists, names), and converts wall clocks with
+  `Intl.DateTimeFormat` (`zonedParts`, `zonedTimeToDate`) instead of local `Date` arithmetic, so DST gaps
+  move forward and a repeated hour resolves to the first occurrence. Keep it that way.
+* **`nextRunAfter(trigger, after, createdAt)`** returns the first occurrence strictly after `after`, or
+  null when the schedule is finished (past `endAt`, or a `once` that already ran). The editor preview
+  (`POST /api/automations/preview`) calls the same function as the scheduler, so the preview and the tick
+  can never disagree. A `once` schedule disables itself after it fires.
+* **Tick.** `scheduleManager.start()` runs `tick()` every 15 s (and once at boot). It takes up to 25 due
+  rows (`next_run_at <= now`), advances `next_run_at` **before** starting the run (a crash cannot
+  double-fire), and starts one run per schedule. A schedule whose previous run is still active is
+  recorded as `skipped` instead of stacking.
+* **Run lifecycle.** `execute()` creates the session (`sessionManager.create({ scheduleId })`), writes the
+  run row, starts the agent (`sessionManager.start`, never awaited), subscribes to the session's event
+  stream and finalizes on the first `status` that leaves `running` (`idle` → success, `aborted`,
+  `interrupted`, anything else → error with the last `error` event). A 10 s poll plus a per-run timeout
+  (`max_runtime_minutes`) guarantees a run can never stay `running` forever. `stop()` aborts the session
+  and finalizes as `aborted`.
+* **Boot recovery.** `scheduleStore.markRunningInterrupted()` marks runs a crash left `running`, then
+  `recover()` re-arms enabled schedules whose `next_run_at` is missing. `shutdown()` clears the timer,
+  unsubscribes and clears run timeouts.
+* **Webhooks.** `webhook.ts` renders the prompt: `{{payload}}` / `{{body}}` (compact JSON),
+  `{{field:a.b.0}}`, `{{header:X-Event}}`, `{{query:source}}`, `{{event}}`, `{{method}}`. When the prompt
+  has no payload placeholder and `appendPayload` is on, the payload is appended in a fenced block.
+  Authentication is the secret in the URL, an HMAC-SHA256 signature header (default `X-Signature-256`)
+  over the **raw** body, or a fixed header token. Optional filters (`exists`, `equals`, `not_equals`,
+  `contains`, `starts_with`, `matches`), cooldown, hourly cap and idempotency header/window are enforced
+  before any session is created. Responses: `202 {runId, sessionId}` (or `{skipped: reason}`), `401` for
+  a bad secret/signature, `404` for an unknown or paused endpoint.
+* **Mounting order matters.** `automationHooksRouter` is registered **before** `express.json` because the
+  HMAC is computed over the exact bytes; it applies its own `express.raw({ limit: "1mb" })`. Every other
+  router stays on the JSON parser.
+* **UI.** `/automations` (`pages/Automations.tsx`) is a `lazy()` route with a `PageSkeleton` fallback, so
+  the page never grows the main bundle. Cards show method, active/paused/running state, next and last
+  run, agent, error, and Run now/Stop, Edit, History plus a `…` menu (Pause, History, Duplicate, Copy
+  webhook URL, Send test event, Rotate secret, Delete). The editor covers the trigger kind, timezone
+  (datalist of every IANA zone), start/end bounds, the live next-run preview, agent, workspace picker and
+  every webhook field. `HistoryDialog` lists runs with status, trigger, duration, error, payload and an
+  **Open chat** link.
+* The scheduler is in-process: nothing fires while the backend is down, and `next_run_at` in the past is
+  caught up by the first tick after boot (one run, then the next future occurrence).
+
+### 6.19 Daemon: supervisor and boot service (`src/daemon/`)
+
+`start.sh` is the development path. The daemon is the production path: a supervisor process that owns
+the server and never gives up on it, plus a native boot service so the OS starts the supervisor again.
+
+* **Two layers, on purpose.** The OS service runs `daemon run` (the supervisor); the supervisor runs
+  the server. systemd/launchd/Task Scheduler only has to keep one small process alive, and the
+  supervisor decides how to restart the server. Neither layer can be the single point of failure.
+* **Entry points are single processes.** Both the daemon and the server are started as
+  `node --import <node_modules/tsx/dist/loader.mjs> <entry.ts>`. Do not go back to spawning
+  `node_modules/tsx/dist/cli.mjs`: the CLI spawns the real process as a grandchild, so `SIGKILL` on
+  the supervisor's child leaves an orphan holding the port, and Node never emits `close` while the
+  grandchild holds the stdio pipes.
+* **Restart on `exit`, not `close`.** `exit` fires when the process ends; `close` waits for the stdio
+  pipes. A supervisor that only listens to `close` looks alive while its child is dead.
+* **Health watchdog.** `GET /api/health` every 5s with a 4s timeout; 3 consecutive failures kill the
+  child (SIGTERM, 10s grace, SIGKILL) and the normal restart path takes over. This is what catches a
+  hung event loop, which a process-exit watcher can never see.
+* **Backoff with a breaker that never stops.** 1s doubling to a 30s cap. More than 10 restarts inside
+  5 minutes sets `state = "degraded"` but keeps retrying at the cap — the daemon must never give up.
+  A health check after 60s of uptime clears the counter.
+* **Resume detection.** A tick gap larger than 30s means the machine slept; the supervisor logs it,
+  resets the health counter and probes immediately. The scheduler and the memory agent catch up on
+  their own (see §6.18, §6.16).
+* **Port reclaim.** Before spawning, any listener on the port is asked to stop. Lookup order is
+  `lsof` → `ss` → `netstat` → `fuser` → `/proc/net/tcp` inode match (Linux). Minimal containers ship
+  none of the tools, so the `/proc` fallback is required, not optional.
+* **Single instance.** `.mistgram/daemon/supervisor.lock` is created with `wx` and stores
+  `{pid, startedAt, root, owner}`. A lock whose pid is dead is replaced. `owner` is a random UUID per
+  supervisor instance so two supervisors inside one process still exclude each other.
+* **Status and heartbeat.** `status.json` is written atomically every second; `heartbeat` every
+  second. Both are observability only: a failed write never stops the supervisor.
+* **Logs.** `logs/server.log` (child stdout+stderr), `logs/supervisor.log`, `logs/boot.log`
+  (detached start output), rotated at 5 MB with 4 files kept.
+* **Boot service** (`service.ts`): systemd **user** unit with `Restart=always`,
+  `StartLimitIntervalSec=0`, `KillMode=mixed` plus `loginctl enable-linger`; launchd agent with
+  `RunAtLoad` + `KeepAlive`; on Windows a `schtasks` logon task running a `.cmd` wrapper that loops the
+  supervisor. `install` stops a manually started supervisor first (otherwise the service would lose
+  the lock), and refuses with an explanation when no service manager exists instead of half-installing.
+* **Sleep.** `install` enables inhibition by default (`systemd-inhibit` on Linux, `caffeinate` on
+  macOS); `start` does not unless `--inhibit-sleep` is passed. Windows has no per-process equivalent
+  and is reported as unsupported. A closed laptop lid still sleeps the machine — say so, never
+  pretend otherwise.
+* **CLI** (`cli.ts`): `start` (detached, waits for *its own* supervisor to own the lock **and** the
+  port — a foreign server answering `/api/health` must not look like success), `stop` (supervisor,
+  then child, `--force` also frees the port), `restart`, `status` (`--json`), `logs`
+  (`--supervisor`, `--boot`, `--lines`, `--follow`), `run` (foreground, used by the service),
+  `install` (`--print` to preview the unit), `uninstall`, `doctor`.
+* **Root/port resolution.** `--root`/`--port` → `MISTGRAM_ROOT`/`PORT` → the port recorded in
+  `status.json` → `1000`, so `status`/`logs`/`stop` need no flags after a start.
+* **Never widen this.** The daemon only supervises; it does not add network listeners, does not run
+  privileged operations, and never edits the app's data.
+
 ## 7. API reference
 
 ### Multi-agent teams
@@ -1157,6 +1293,25 @@ and each leader keeps running its own members exactly as in a team chat. The hie
 | `DELETE` | `/api/ceos/:id` | delete the CEO and every chat it started (teams are kept) |
 | `POST` | `/api/ceos/:id/chats` | start a CEO chat: one conversation per CEO, leader and member |
 | `GET/POST/…` | `/api/teams/chats/:chatId…` | the CEO chat itself uses the team chat endpoints |
+
+### Automations
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/automations` | schedules, counts, next run, server timezone, IANA zone list |
+| `POST` | `/api/automations` | create `{name, description?, prompt, method, enabled?, agent?, workspace, trigger?, webhook?, maxRuntimeMinutes?}` |
+| `GET` | `/api/automations/:id` | one schedule with its recent runs |
+| `PATCH` | `/api/automations/:id` | update; existing secrets and workspace survive an edit |
+| `DELETE` | `/api/automations/:id` | delete the schedule and its runs (started chats are kept) |
+| `POST` | `/api/automations/:id/run` | run now → `202 {run}` |
+| `POST` | `/api/automations/:id/stop` | abort the active run |
+| `POST` | `/api/automations/:id/enable` · `/disable` | activate (recomputes `next_run_at`) / pause |
+| `POST` | `/api/automations/:id/duplicate` | paused copy |
+| `POST` | `/api/automations/:id/rotate-secret` | new webhook secret |
+| `POST` | `/api/automations/:id/test` | synthetic event through the real webhook path |
+| `GET` | `/api/automations/:id/runs?limit=` | run history (newest first) |
+| `POST` | `/api/automations/preview` | `{trigger, count}` → `{nextRuns}` |
+| `POST` · `GET` | `/api/automations/hooks/:id/:secret` | public webhook trigger |
 
 ### Sessions
 
@@ -1668,10 +1823,11 @@ MCP settings live in the `mcp_settings` table (`sub_agent_access`), not in `sett
 ### Automated
 
 ```bash
-npm test            # 293 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
+npm test            # 351 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
                     # src/composio/**, src/mcp/**, src/acp/**, src/search/**, src/scrape/**, src/memory/**
                     # (registry + background memory agent), src/knowledge/**, src/teams/** (types, chat,
-                    # manager) and src/session/**
+                    # manager), src/schedules/** (cron, timezone, next-run, store, tick, webhook) and
+                    # src/session/**
 npm run typecheck   # backend + webui
 npm run lint        # oxlint (advisory warnings; async Express handlers are fine in Express 5)
 npm run build       # typecheck + UI build
@@ -1783,6 +1939,23 @@ and never let repository content (README, docs) change tool behaviour or credent
 | A team agent polls its teammates and burns tokens instead of stopping | the prompt never said that ending a turn is how it waits, and `get_team_members_status` was described as "monitor delegated tasks"; models also kept calling `shall_tool` with `sleep 30` to "wait" | `teamSection()` explains the run chain, states the stop rule, names every polling command (`sleep 30`, `watch`, `tail -f`, `while true`), allows only one status check before delegating and one sleep for the agent's own process; the tool description and the delegate result repeat it |
 | A team leader row shows `pending` forever after the report | `summary()` used `live?.pendingReportTo ?? row.pendingReportTo`, so a cleared live value fell back to the stale row | keep the `??` only for genuinely missing live state; the sweep clears the row |
 | The memory run's stream is empty after a refresh | the snapshot returned only the RAM tail | merge persisted `memory_events` with `withPendingTail()`, exactly like a chat snapshot |
+| `daemon start` says it worked but the port is served by something else | the health probe accepted any 2xx on the port, including a foreign server or a leftover manual start | `start` must wait for *its own* supervisor (live lock pid === status pid) **and** the port |
+| The supervisor never notices a dead server | it listened to `close`, which waits for the stdio pipes; a grandchild kept them open | listen to `exit`; spawn with `node --import <tsx loader>` so the child is the real process |
+| A killed server leaves an orphan that keeps the port | `node_modules/tsx/dist/cli.mjs` spawns the entry as a grandchild | never spawn the tsx CLI from the supervisor; use `node --import <loader> <entry>` |
+| The systemd unit stays `failed` and never comes back | systemd's default `StartLimitIntervalSec` gives up after 5 restarts in 10s | `StartLimitIntervalSec=0` in `[Unit]`; the supervisor owns the retry policy |
+| Port reclaim finds nothing inside a container | no `lsof`/`ss`/`netstat`/`fuser` in the image | `/proc/net/tcp` inode match against `/proc/<pid>/fd` (Linux) |
+| `daemon install` thinks systemd exists but there is no user manager | `systemctl --user is-system-running` prints `offline` and exits 1 | accept only `running`/`degraded`/`starting`/`initializing`/`maintenance` |
+| `daemon status` reports the wrong port | it defaulted to 1000 instead of the port the daemon was started with | resolve `--port` → `PORT` → `status.json` → 1000 |
+| A second `daemon start` fights the first for the port | the lock was only checked by pid, so two supervisors in one process both won | the lock stores a random `owner` and only that owner may re-acquire it |
+| `daemon install` stops a working daemon and then fails | the manual supervisor was stopped before the service manager was checked | detect the manager first and bail out before touching the running daemon |
+| A schedule fires twice, or its run count is doubled | `tick()` incremented `run_count` and `execute()` incremented it again | only `execute()` counts a run; `tick()` advances `next_run_at` and nothing else |
+| A schedule fires again immediately after a restart | `next_run_at` was advanced *after* the run started, so a crash left the old value | advance `next_run_at` before starting the run in `tick()` |
+| Webhook signatures never match | the body was parsed by `express.json` first, so the bytes changed | mount `automationHooksRouter` before `express.json` and sign the raw buffer |
+| A webhook keeps running twice for one delivery | senders retry and no idempotency window was configured | set `idempotencyHeader` + `idempotencyWindowSeconds`, or a cooldown |
+| A scheduled chat never leaves `running` | the run subscribed after the session had already finished, or the status event was missed | the 10 s poll and the `max_runtime_minutes` timeout finalize it; keep both |
+| An automation editor preview disagrees with the real run | the preview used its own date math | both must call `nextRunAfter()` |
+| A `once` automation stays enabled after firing | `tick()` did not clear it | `tick()` sets `enabled = false` when `nextRunAfter()` returns null |
+| The Automations page does not refresh while a run streams | the page polled instead of listening | subscribe to `schedule` / `schedule_run` on `/api/ws` |
 
 ---
 
@@ -1865,6 +2038,25 @@ Run the skill tool tests and verify delete/repair/import from the Skills page.
 the Home agent picker, and the `sessions.custom_agent` migration in `src/db/index.ts`. A custom agent is a main
 agent: keep the normal `AgentSession` path (SSE, queue, 2 s flush, refresh replay) and verify a restricted tool
 list is respected in a real chat. Run `npm test` and `npm run build`.
+
+**Changing the daemon** → `src/daemon/*` (`supervisor.ts` lifecycle, `proc.ts` platform helpers,
+`service.ts` unit generation, `state.ts` lock/status, `logs.ts` rotation, `cli.ts` commands), the
+`daemon*` scripts in `package.json`, the README "Run as a daemon" section and this file. Keep two
+layers (OS service → supervisor → server), keep the single-process `node --import <loader>` entry,
+keep restart on `exit`, keep the health watchdog and the capped backoff (never give up), keep the
+`/proc` port fallback, and run `npm test` plus a real `daemon start` → kill the child → `daemon
+status` → `daemon stop` cycle.
+
+**Changing automations** → `src/schedules/*` (cron parser, next-run math, trigger/webhook validation,
+store, manager), `src/db/schema.ts` (`schedules`, `schedule_runs`, `sessions.schedule_id`) + the
+`ALTER TABLE` migration in `src/db/index.ts`, `src/server/routes/automations.ts` and
+`automationHooks.ts` (keep the hooks router **before** `express.json`), `src/session/manager.ts`
+(`create({ scheduleId })`), `src/session/bus.ts` (`schedule`, `schedule_run`), `webui/src/pages/Automations.tsx`,
+`lib/api.ts` / `lib/types.ts` / `lib/ws.ts`, the rail button in `Sidebar.tsx`, `App.tsx` (lazy route +
+`PageSkeleton`), and `styles/features/automations.css`. Keep the preview and the tick on the same
+`nextRunAfter()`, keep `next_run_at` advanced before a run starts, keep webhook auth on the raw body, and
+verify a real fire (a schedule set one minute ahead), a manual run, a signed webhook, pause/resume,
+rotate-secret and the run history before shipping. Run `npm test` and `npm run build`.
 
 **Changing the chat header menu** → `ChatActionsMenu.tsx` and the action handlers in `Chat.tsx`;
 keep "New chat" navigating to `/`, keep SearchDialog scope defaulting to the current chat, and verify

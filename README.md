@@ -34,6 +34,9 @@ when the tab closes, and the UI attaches to a live event stream with gap-free re
 - **Multi-agent teams.** Build unlimited teams of a leader plus any number of members, each with its own
   name, description and system prompt. The leader delegates with native tool calls, members work in
   parallel and report back, and every agent keeps its own context and transcript in one chat.
+- **Automations.** Schedule a prompt — once, every N minutes, daily, weekly, monthly or with a cron
+  expression, in any IANA timezone — or expose a webhook endpoint an external service can call. Every
+  run becomes a normal chat in the sidebar, and each automation keeps its own run history.
 - **CEO agents.** Put a CEO on top of several teams. It hands each part of a request to the right team
   leader, the leaders split the work among their members, and the CEO combines every report into one
   answer for you.
@@ -91,6 +94,105 @@ npm start                       # http://localhost:1000
 ```
 
 Ports can be overridden with `BACKEND_PORT` / `WEB_PORT` (and `PORT` for the backend).
+
+---
+
+## Run as a daemon (always on)
+
+`start.sh` is for development: close the terminal, log out or reboot, and it is gone. The daemon is
+the production path. It is a **supervisor process** that owns the server, watches it and brings it
+back, plus a **boot service** so the OS starts the supervisor again after a reboot.
+
+```bash
+npm run daemon:start          # supervisor + server, detached from this terminal
+npm run daemon:status         # state, pids, health, restarts, boot service
+npm run daemon:install        # register the boot service (systemd / launchd / Task Scheduler)
+npm run daemon:logs           # server log (--supervisor, --lines 200, --follow)
+npm run daemon:stop           # stop supervisor and server
+```
+
+Anything after `--` is passed through, for example `npm run daemon -- start --port 8080`.
+
+### What it survives
+
+| Failure | What happens | Mechanism |
+| --- | --- | --- |
+| Terminal closed, SSH session dropped | keeps running | detached process group, `SIGHUP` ignored |
+| Server crash, uncaught exception, `SIGKILL`, OOM kill | restarted in ~1s, then exponential backoff (1s → 30s cap) | supervisor watches the child's `exit` |
+| Server hangs (event loop blocked, deadlock) | killed and restarted after 3 failed health checks (15s) | `/api/health` watchdog with a timeout |
+| Crash loop (bad config, missing model) | keeps retrying forever, marked `degraded`, backoff capped at 30s | breaker slows restarts, never stops them |
+| Machine reboot or power cut | back up at boot with no login required | systemd user unit + linger, launchd agent, Windows logon task |
+| User logs out | keeps running | `loginctl enable-linger` (Linux), launchd agent (macOS) |
+| Port still held by an orphaned server | reclaimed before starting the new one | `lsof` → `ss` → `netstat` → `fuser` → `/proc` lookup |
+| Stale pid/lock file from a crash | ignored and replaced | lock records owner + pid, checked for liveness |
+| Two starts at once | the second refuses to run | atomic single-instance lock |
+| Log file grows forever | rotated at 5 MB, 4 files kept | size-capped writer |
+| Supervisor itself dies | restarted by the OS | `Restart=always` / `KeepAlive` / wrapper loop |
+| Machine sleeps | resumes and re-checks health immediately | clock-jump detection; optional sleep inhibition |
+| Code updated | `npm run daemon:restart` picks it up | stop, start, new supervisor |
+
+A process cannot keep running through a power cut — nothing can. What the daemon guarantees is that
+the app is **back within seconds of boot** without anyone logging in, and that every other failure
+ends in a restart instead of silence.
+
+### Boot integration
+
+`npm run daemon:install` detects the platform and writes the native definition:
+
+| Platform | What is installed | Where |
+| --- | --- | --- |
+| Linux | systemd **user** unit, `Restart=always`, `StartLimitIntervalSec=0`, plus `enable-linger` | `~/.config/systemd/user/mistgram.service` |
+| macOS | launchd agent, `RunAtLoad` + `KeepAlive` | `~/Library/LaunchAgents/dev.mistgram.daemon.plist` |
+| Windows | scheduled task at logon running a wrapper that restarts the supervisor forever | Task Scheduler (`Mistgram Daemon`) |
+
+`StartLimitIntervalSec=0` matters: with the systemd default a crash loop would leave the unit
+`failed` and stopped. The supervisor is the component that should decide how often to retry.
+
+`daemon:install` prints the exact unit it wrote, and it can be previewed without touching the system:
+
+```bash
+npm run daemon -- install --print
+```
+
+On a machine without a service manager (containers, WSL without systemd) the install refuses with an
+explanation instead of half-installing; `daemon:start` still survives a closed terminal there.
+
+### Sleep and power
+
+- `daemon:install` enables sleep inhibition by default, so a server does not nap mid-run. Linux uses
+  `systemd-inhibit`, macOS uses `caffeinate`. Disable it with
+  `npm run daemon -- install --no-inhibit-sleep`.
+- `daemon:start` does **not** inhibit sleep unless you ask: `npm run daemon -- start --inhibit-sleep`.
+- Windows has no per-process CLI equivalent, so the daemon reports it as unsupported rather than
+  changing system power settings behind your back. A sleeping Windows machine resumes and the
+  supervisor re-checks health immediately.
+- Closing a laptop lid still sleeps the machine unless the OS is told otherwise. That is a system
+  setting, not something a user-space process can override.
+
+### State and logs
+
+Everything lives under `.mistgram/daemon/` (next to the database, so a `.mistgram` backup keeps it):
+
+```
+.mistgram/daemon/
+├── status.json          # state, pids, restarts, last exit, health, logs
+├── heartbeat            # rewritten every second (watch it from an external monitor)
+├── supervisor.lock      # single-instance lock (pid + owner)
+└── logs/
+    ├── server.log       # the app's own output
+    ├── supervisor.log   # restarts, health failures, clock jumps
+    └── boot.log         # output of the detached start
+```
+
+`daemon status --json` returns the same record for scripts and monitors. A missing heartbeat for more
+than a few seconds means the supervisor is gone; the boot service will restart it.
+
+### Tuning
+
+The defaults suit a desktop or a small server. When embedding the supervisor they can be changed:
+`healthIntervalMs` (5s), `healthTimeoutMs` (4s), `maxHealthFailures` (3), `restartBaseMs` (1s),
+`restartMaxMs` (30s), `maxRestartsPerWindow` (10), `stopGraceMs` (10s), `resumeThresholdMs` (30s) —
+see `src/daemon/types.ts`.
 
 ---
 
@@ -286,6 +388,29 @@ presenters, and the connector and MCP connect helpers — are hidden from ACP se
 - Team chats behave like normal chats: they appear in the sidebar, stream live, survive a refresh, and
   can be archived, renamed, exported or deleted.
 
+### Automations
+
+Open **Automations** in the rail to create, edit, pause, run and delete scheduled work.
+
+- **Normal schedule.** Pick a trigger: **Once** (a date and time), **Interval** (every N minutes, hours
+  or days), **Daily**, **Weekly** (any set of weekdays), **Monthly** (day of month) or **Cron** (a
+  5-field expression such as `0 9 * * 1-5`, with presets for the common ones). Choose the timezone from
+  any IANA zone, and optionally a start and end date. The editor previews the next five runs before you
+  save, computed with the same engine the scheduler uses (DST-safe).
+- **Webhook schedule.** Saving creates a private URL (`/api/automations/hooks/<id>/<secret>`). Copy it
+  from the card menu and point the sending service at it. Authentication is the secret URL, an
+  HMAC-SHA256 signature of the raw body, or a fixed header token. Add an optional payload filter
+  (`action` equals `opened`), a cooldown, an hourly cap, an idempotency header, and use
+  `{{payload}}`, `{{field:issue.title}}`, `{{header:X-Event}}`, `{{event}}`, `{{method}}` or
+  `{{query:source}}` inside the prompt to shape the message. The payload is appended automatically when
+  the prompt does not reference it.
+- Every run starts a **new chat** with the automation's prompt, so it streams, survives a refresh and
+  appears in the sidebar like any other chat (with a calendar icon). **Run now** starts one
+  immediately; **History** shows each run's status, trigger, duration, error and a link to its chat.
+- **Pause** stops the schedule (or the endpoint); **Duplicate** creates a paused copy; **Rotate secret**
+  invalidates the old webhook URL. A run limit (minutes) aborts a runaway chat, and a failed run keeps
+  its error on the card and in the history.
+
 ### Sessions
 
 - A new chat creates a 30-character session id (`[a-z0-9]`, `crypto.randomBytes`, no modulo bias) and
@@ -389,6 +514,23 @@ the client re-reads the snapshot. Result: refresh → instant history → live c
 | `GET` · `POST` | `/api/ceos` | list / create a CEO agent |
 | `GET` · `PATCH` · `DELETE` | `/api/ceos/:id` | read / update / delete a CEO agent |
 | `POST` | `/api/ceos/:id/chats` | start a CEO chat over its teams |
+
+## Automations API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/automations` | schedules, counts, next run, server timezone and zone list |
+| `POST` | `/api/automations` | create a schedule (`method: "normal" \| "webhook"`) |
+| `GET` · `PATCH` · `DELETE` | `/api/automations/:id` | read (+ recent runs) / update / delete |
+| `POST` | `/api/automations/:id/run` | run now (creates a chat) |
+| `POST` | `/api/automations/:id/stop` | abort the active run |
+| `POST` | `/api/automations/:id/enable` · `/disable` | activate / pause |
+| `POST` | `/api/automations/:id/duplicate` | copy as a paused automation |
+| `POST` | `/api/automations/:id/rotate-secret` | new webhook URL |
+| `POST` | `/api/automations/:id/test` | send a synthetic event through the real path |
+| `GET` | `/api/automations/:id/runs?limit=` | run history |
+| `POST` | `/api/automations/preview` | next N occurrences for a trigger (editor preview) |
+| `POST` · `GET` | `/api/automations/hooks/:id/:secret` | public webhook trigger (secret URL, HMAC or header token) |
 
 ## Tools
 
@@ -506,7 +648,10 @@ environment variables are still accepted. Browser drafts, sidebar widths and ter
 | `npm test` | tool, terminal, context, MCP and ACP test suite |
 | `npm run acp` | run the ACP agent over stdio (`npx --yes mistgram` after publishing) |
 | `npm run lint` | oxlint |
-| `./start.sh` / `./stop.sh` | run/stop both services |
+| `npm run daemon` | daemon CLI: `start`, `stop`, `restart`, `status`, `logs`, `install`, `uninstall`, `doctor` |
+| `npm run daemon:start` · `daemon:stop` · `daemon:status` · `daemon:logs` | shortcuts for the four commands used daily |
+| `npm run daemon:install` · `daemon:uninstall` | register or remove the boot service |
+| `./start.sh` / `./stop.sh` | run/stop both services (development) |
 
 ---
 
@@ -520,7 +665,12 @@ environment variables are still accepted. Browser drafts, sidebar widths and ter
   model row.
 - **ACP client cannot start the agent** — run `npx --yes mistgram --help` in a terminal; it must print
   the usage text. If it says no model is configured, pick one in Settings → Models.
-- **Port already in use** — `./stop.sh`, or run with `BACKEND_PORT=1001 WEB_PORT=2001 ./start.sh`.
+- **Port already in use** — `./stop.sh`, `npm run daemon:stop --force`, or run with
+  `BACKEND_PORT=1001 WEB_PORT=2001 ./start.sh`.
+- **The app is not running after a reboot** — `npm run daemon:status`; if the boot service is missing,
+  `npm run daemon:install` (it needs systemd, launchd or Task Scheduler; containers have none).
+- **The daemon keeps restarting the server** — `npm run daemon:logs -- --supervisor` shows the reason
+  (usually a port conflict, a missing model or a provider key), then `npm run daemon:status`.
 - **Windows** — use Git Bash or WSL for `start.sh`/`stop.sh`; `npm run dev` works in PowerShell.
 
 ---

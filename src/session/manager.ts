@@ -117,6 +117,8 @@ class SessionManager {
     customAgent?: string | null;
     title?: string;
     contextWindow?: number | null;
+    /** Automation that started this chat, so the sidebar and the automation page can link it. */
+    scheduleId?: string | null;
   }) {
     const id = newSessionId();
     const providerId = input.providerId ?? (await repo.getSetting("default_provider"));
@@ -137,6 +139,7 @@ class SessionManager {
       providerId,
       modelId,
       customAgent,
+      scheduleId: input.scheduleId ?? null,
       contextWindow,
     });
     const row = (await repo.getSession(id))!;
@@ -159,6 +162,7 @@ class SessionManager {
         modelId: live?.modelId ?? row.model_id,
         customAgent: live?.customAgent ?? row.custom_agent ?? null,
         teamId: live?.teamId ?? row.team_id ?? null,
+        scheduleId: live?.scheduleId ?? row.schedule_id ?? null,
         createdAt: row.created_at,
         updatedAt: live?.updatedAt ?? row.updated_at,
         totalTokens: live?.usage.total ?? row.total_tokens,

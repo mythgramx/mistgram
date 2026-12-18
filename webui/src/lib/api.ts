@@ -1,5 +1,9 @@
 import type {
   AcpOverview,
+  Automation,
+  AutomationDraft,
+  AutomationRun,
+  AutomationsResponse,
   Artifact,
   ArtifactsResponse,
   AttachedFile,
@@ -474,6 +478,40 @@ export const api = {
     request<KnowledgeResponse & { deleted: boolean }>(`/knowledge/${encodeURIComponent(id)}`, { method: "DELETE" }),
   knowledgeFile: (id: string, file: string) =>
     request<KnowledgeFileDetail>(`/knowledge/${encodeURIComponent(id)}/file?file=${encodeURIComponent(file)}`),
+
+  automations: () => request<AutomationsResponse>("/automations"),
+  automation: (id: string) =>
+    request<{ schedule: Automation; runs: AutomationRun[] }>(`/automations/${encodeURIComponent(id)}`),
+  createAutomation: (body: AutomationDraft) =>
+    request<{ schedule: Automation }>("/automations", { method: "POST", body: JSON.stringify(body) }),
+  updateAutomation: (id: string, body: AutomationDraft) =>
+    request<{ schedule: Automation }>(`/automations/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteAutomation: (id: string) =>
+    request<{ ok: boolean }>(`/automations/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  enableAutomation: (id: string) =>
+    request<{ schedule: Automation }>(`/automations/${encodeURIComponent(id)}/enable`, { method: "POST" }),
+  disableAutomation: (id: string) =>
+    request<{ schedule: Automation }>(`/automations/${encodeURIComponent(id)}/disable`, { method: "POST" }),
+  runAutomation: (id: string) =>
+    request<{ run: AutomationRun }>(`/automations/${encodeURIComponent(id)}/run`, { method: "POST" }),
+  stopAutomation: (id: string) =>
+    request<{ ok: boolean; stopped: boolean }>(`/automations/${encodeURIComponent(id)}/stop`, { method: "POST" }),
+  duplicateAutomation: (id: string) =>
+    request<{ schedule: Automation }>(`/automations/${encodeURIComponent(id)}/duplicate`, { method: "POST" }),
+  rotateAutomationSecret: (id: string) =>
+    request<{ schedule: Automation }>(`/automations/${encodeURIComponent(id)}/rotate-secret`, { method: "POST" }),
+  testAutomation: (id: string) =>
+    request<{ run: AutomationRun }>(`/automations/${encodeURIComponent(id)}/test`, { method: "POST" }),
+  automationRuns: (id: string, limit = 50) =>
+    request<{ runs: AutomationRun[] }>(`/automations/${encodeURIComponent(id)}/runs?limit=${limit}`),
+  previewAutomation: (trigger: AutomationDraft["trigger"], count = 5) =>
+    request<{ nextRuns: number[] }>("/automations/preview", {
+      method: "POST",
+      body: JSON.stringify({ trigger, count }),
+    }),
 };
 
 export function attachedFileUrl(sessionId: string, fileId: string, mode: "raw" | "download" = "raw"): string {

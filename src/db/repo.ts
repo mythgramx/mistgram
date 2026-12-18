@@ -11,6 +11,7 @@ export interface SessionRow {
   custom_agent: string | null;
   team_id?: string | null;
   ceo_id?: string | null;
+  schedule_id?: string | null;
   created_at: number;
   updated_at: number;
   last_seq: number;
@@ -168,13 +169,26 @@ export const repo = {
     providerId: string | null;
     modelId: string | null;
     customAgent?: string | null;
+    scheduleId?: string | null;
     contextWindow: number | null;
   }) {
     const now = Date.now();
     await db.exec(
-      `INSERT INTO sessions(id,title,workspace,status,provider_id,model_id,custom_agent,created_at,updated_at,last_seq,persisted_seq,context_window)
-       VALUES (?,?,?,?,?,?,?,?,?,0,0,?)`,
-      [row.id, row.title, row.workspace, "idle", row.providerId, row.modelId, row.customAgent ?? null, now, now, row.contextWindow],
+      `INSERT INTO sessions(id,title,workspace,status,provider_id,model_id,custom_agent,schedule_id,created_at,updated_at,last_seq,persisted_seq,context_window)
+       VALUES (?,?,?,?,?,?,?,?,?,?,0,0,?)`,
+      [
+        row.id,
+        row.title,
+        row.workspace,
+        "idle",
+        row.providerId,
+        row.modelId,
+        row.customAgent ?? null,
+        row.scheduleId ?? null,
+        now,
+        now,
+        row.contextWindow,
+      ],
     );
   },
   async getSession(id: string): Promise<SessionRow | undefined> {
