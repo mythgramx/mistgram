@@ -369,6 +369,7 @@ export class SessionStream {
         if (!call) break;
         call.acpRunId = payload.runId;
         call.acpAgentName = payload.agent;
+        call.acpAgentLogo = payload.logoUrl ?? null;
         this.updateTool(call);
         break;
       }

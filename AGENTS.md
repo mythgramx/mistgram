@@ -1334,10 +1334,12 @@ billing; Mistgram only speaks the protocol over its stdio.
 * **Foreground vs background**: `wait_for_output: true` resolves with the final assistant text (the tool
   result), `false` returns immediately with `run_id` + the output path and publishes `acp_run` on
   `/api/ws` when it finishes.
-* **Events**: `acp_run` (`toolCallId`, `runId`, `agent`) links a tool call to its live run, exactly like
-  `subagent_run`; `stream.ts` sets `acpRunId`/`acpAgentName` on the call, `Messages.tsx` renders an
-  **Open** row plus a turn-level card, and the side panel's **ACP agents** tab streams the run through
-  the same `SessionStream` (`eventsBase: "/api/acp-agents/runs"`).
+* **Events**: `acp_run` (`toolCallId`, `runId`, `agent`, `logoUrl`, `website`) links a tool call to its
+  live run, exactly like `subagent_run`; `stream.ts` sets `acpRunId`/`acpAgentName`/`acpAgentLogo` on the
+  call, `Messages.tsx` renders an **Open** row plus a turn-level card — both show the agent's own mark
+  through `AcpLogo` (favicon, initials as the fallback), never the generic ACP glyph — and the side
+  panel's **ACP agents** tab streams the run through the same `SessionStream`
+  (`eventsBase: "/api/acp-agents/runs"`). The logo travels in the event, so a refresh keeps it.
 * **Sub-agents cannot use these connections**: all six tools are in `SUB_AGENT_BLOCKED_TOOLS`. Only the
   main agent may start another agent (same rule as the MCP/Composio management tools).
 * **Settings → ACP agents** (`AcpAgentsSettings.tsx`): summary strip, search, connected-agent rows
@@ -1891,7 +1893,7 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 | `tool_progress` | `toolCallId`, `stream: "stdout"\|"stderr"`, `chunk` |
 | `tool_result` | `toolCallId`, `name`, `output`, `isError`, `durationMs` |
 | `subagent_run` | `toolCallId`, `runId`, `agent` — links a tool call to its live sub-agent run |
-| `acp_run` | `toolCallId`, `runId`, `agent`, `status` — links a tool call to its live external ACP agent run |
+| `acp_run` | `toolCallId`, `runId`, `agent`, `status` — links a tool call to its live external ACP agent run; the session event also carries `logoUrl` / `website` so the chat card shows the agent's mark |
 | `connector_connect` | `toolCallId`, `connector` (`slug`, `name`, `logo?`, `appUrl?`), `url`, `status` (`pending`\|`connected`\|`failed`\|`timeout`\|`needs_auth`), `message?`, `connectedAccountId?` |
 | `mcp_connect` | `toolCallId`, `server` (`id`, `name`, `kind` `remote`\|`local`, `logo?`, `url?`), `url?`, `status` (`pending`\|`connected`\|`failed`\|`timeout`\|`needs_auth`), `message?` |
 | `message_end` | `messageId`, `finishReason?` |

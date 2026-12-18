@@ -300,7 +300,14 @@ class AcpAgentManager {
           background: !input.waitForOutput,
         });
         if (input.toolCallId && input.emit) {
-          input.emit({ type: "acp_run", toolCallId: input.toolCallId, runId: run.id, agent: agent.name });
+          input.emit({
+            type: "acp_run",
+            toolCallId: input.toolCallId,
+            runId: run.id,
+            agent: agent.name,
+            logoUrl: agent.logoUrl,
+            website: agent.website,
+          });
         }
         if (!input.waitForOutput) {
           void this.launch(run, agent.id, item.prompt, connection);

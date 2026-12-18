@@ -27,7 +27,11 @@ export function AcpLogo({
 }) {
   const [failed, setFailed] = useState(false);
   return (
-    <span className="acp-logo" style={{ width: size, height: size }} aria-hidden="true">
+    <span
+      className="acp-logo"
+      style={{ width: size, height: size, borderRadius: Math.max(4, Math.round(size * 0.25)) }}
+      aria-hidden="true"
+    >
       {logoUrl && !failed ? (
         <img
           src={logoUrl}

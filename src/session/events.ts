@@ -101,7 +101,15 @@ export type AgentEvent =
   | { type: "tool_progress"; toolCallId: string; stream: "stdout" | "stderr"; chunk: string }
   | { type: "tool_result"; toolCallId: string; name: string; output: string; isError: boolean; durationMs: number }
   | { type: "subagent_run"; toolCallId: string; runId: string; agent: string }
-  | { type: "acp_run"; toolCallId: string; runId: string; agent: string }
+  | {
+      type: "acp_run";
+      toolCallId: string;
+      runId: string;
+      agent: string;
+      /** Agent logo and site, so the chat card can show the real mark after a refresh. */
+      logoUrl?: string | null;
+      website?: string | null;
+    }
   | { type: "attached_files"; toolCallId: string; files: AttachedFileRecord[] }
   | {
       type: "user_input_request";
@@ -256,6 +264,7 @@ export interface ToolCallView {
   subAgentName?: string;
   acpRunId?: string;
   acpAgentName?: string;
+  acpAgentLogo?: string | null;
   attachedFiles?: AttachedFileRecord[];
   userInput?: UserInputState;
   connector?: ConnectorConnectState;
@@ -502,6 +511,7 @@ export function materialize(events: { seq: number; type: string; data: string; t
         if (view) {
           view.acpRunId = payload.runId;
           view.acpAgentName = payload.agent;
+          view.acpAgentLogo = payload.logoUrl ?? null;
         }
         break;
       }

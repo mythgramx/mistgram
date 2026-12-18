@@ -25,6 +25,7 @@ import { api } from "../lib/api.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { requestOpenSubAgent } from "../lib/subAgentBus.ts";
 import { requestOpenAcpRun } from "../lib/acpBus.ts";
+import { AcpLogo } from "./AcpLogo.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { GenerativeUi } from "./GenerativeUi.tsx";
 import { splitGenerativeSegments } from "../lib/generative-ui/segments.ts";
@@ -35,7 +36,6 @@ import {
   Boxes,
   Braces,
   Brain,
-  Cable,
   Check,
   ChevronDown,
   ChevronRight,
@@ -373,7 +373,7 @@ const ToolCall = memo(function ToolCall({ call, sessionId }: { call: ToolCallVie
             className="tool-subagent-open"
             onClick={() => requestOpenAcpRun(call.acpRunId!)}
           >
-            <Cable size={13} />
+            <AcpLogo name={call.acpAgentName ?? "ACP agent"} logoUrl={call.acpAgentLogo} size={14} />
             <span>{call.acpAgentName ?? "ACP agent"}</span>
             <span className="tool-subagent-open-hint">{running ? "live output" : "output"}</span>
             <ChevronRight size={13} />
@@ -778,6 +778,7 @@ interface AcpCall {
   runId: string;
   agent: string;
   status: string;
+  logoUrl?: string | null;
 }
 
 const AcpAgentCard = memo(function AcpAgentCard({
@@ -789,9 +790,7 @@ const AcpAgentCard = memo(function AcpAgentCard({
 }) {
   return (
     <div className="slide-card">
-      <span className="slide-card-icon" aria-hidden="true">
-        <Cable size={18} />
-      </span>
+      <AcpLogo name={run.agent} logoUrl={run.logoUrl} size={32} />
       <span className="slide-card-copy">
         <span className="slide-card-title">{run.agent}</span>
         <span className="slide-card-meta">
@@ -886,6 +885,7 @@ function acpCalls(messages: MessageView[]): AcpCall[] {
         runId: call.acpRunId,
         agent: call.acpAgentName ?? "ACP agent",
         status: call.status === "running" ? "running" : call.status === "error" ? "error" : "done",
+        logoUrl: call.acpAgentLogo ?? null,
       });
     }
   }

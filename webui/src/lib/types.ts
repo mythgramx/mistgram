@@ -134,6 +134,7 @@ export interface ToolCallView {
   subAgentName?: string;
   acpRunId?: string;
   acpAgentName?: string;
+  acpAgentLogo?: string | null;
   attachedFiles?: AttachedFile[];
   userInput?: UserInputState;
   connector?: ConnectorConnectState;
