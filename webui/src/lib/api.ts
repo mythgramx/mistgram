@@ -1,5 +1,10 @@
 import type {
+  AcpAgent,
+  AcpAgentDraft,
+  AcpAgentsResponse,
   AcpOverview,
+  AcpPreset,
+  AcpRunSummary,
   Automation,
   AutomationDraft,
   AutomationRun,
@@ -257,6 +262,33 @@ export const api = {
     request<{ deleted: boolean; subAgents: SubAgentsResponse["subAgents"] }>(`/subagents/${encodeURIComponent(name)}`, {
       method: "DELETE",
     }),
+  acpAgents: () => request<AcpAgentsResponse>("/acp-agents"),
+  createAcpAgent: (body: AcpAgentDraft) =>
+    request<{ agent: AcpAgent | null; error?: string | null }>("/acp-agents", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  connectAcpPreset: (presetId: string) =>
+    request<{ agent: AcpAgent | null; preset: AcpPreset }>(
+      `/acp-agents/presets/${encodeURIComponent(presetId)}/connect`,
+      { method: "POST" },
+    ),
+  updateAcpAgent: (id: string, body: AcpAgentDraft) =>
+    request<{ agent: AcpAgent | null; error?: string | null }>(`/acp-agents/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+  deleteAcpAgent: (id: string) =>
+    request<{ ok: boolean }>(`/acp-agents/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  connectAcpAgent: (id: string) =>
+    request<{ agent: AcpAgent }>(`/acp-agents/${encodeURIComponent(id)}/connect`, { method: "POST" }),
+  disconnectAcpAgent: (id: string) =>
+    request<{ agent: AcpAgent }>(`/acp-agents/${encodeURIComponent(id)}/disconnect`, { method: "POST" }),
+  acpRuns: (sessionId: string) =>
+    request<{ runs: AcpRunSummary[] }>(`/acp-agents/runs?session=${encodeURIComponent(sessionId)}`),
+  acpRunSnapshot: (runId: string) =>
+    request<Snapshot>(`/acp-agents/runs/${encodeURIComponent(runId)}`),
+
   subAgentRuns: (sessionId: string) =>
     request<{ runs: SubAgentRunSummary[] }>(`/subagents/runs?session=${encodeURIComponent(sessionId)}`),
   subAgentRunSnapshot: (runId: string) => request<Snapshot>(`/subagents/runs/${encodeURIComponent(runId)}`),

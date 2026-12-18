@@ -7,6 +7,7 @@ export interface GlobalWsEvent {
     | "session_deleted"
     | "assets"
     | "subagent_run"
+    | "acp_run"
     | "context_run"
     | "memory_run"
     | "team_chat"

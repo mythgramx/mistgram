@@ -28,6 +28,7 @@ export interface GlobalEvent {
     | "session_deleted"
     | "assets"
     | "subagent_run"
+    | "acp_run"
     | "context_run"
     | "memory_run"
     | "team_chat"
@@ -42,6 +43,8 @@ export interface GlobalEvent {
   id?: string;
   runId?: string;
   subAgent?: string;
+  /** External ACP agent name for `acp_run` events. */
+  agent?: string;
   method?: string;
   /** Multi-agent chat events: the agent whose status changed. */
   agentId?: string;

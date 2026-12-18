@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, formatPrice, formatTokens } from "../lib/api.ts";
 import { McpIcon } from "../components/McpIcon.tsx";
 import type {
@@ -18,6 +18,7 @@ import type {
 import {
   ArrowLeft,
   BookOpen,
+  Bot,
   Brain,
   Cable,
   Check,
@@ -40,6 +41,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { AcpAgentsSettings } from "../components/AcpAgentsSettings.tsx";
 import { WorkspacePicker } from "../components/WorkspacePicker.tsx";
 import { copyText } from "../lib/clipboard.ts";
 import { ProviderLink, providerDomain } from "../components/ProviderLogo.tsx";
@@ -682,14 +684,43 @@ function ProviderCard({
 }
 
 
+type SettingsTab =
+  | "models"
+  | "preferences"
+  | "context"
+  | "memory"
+  | "search"
+  | "connectors"
+  | "mcp"
+  | "acp"
+  | "acp-agents"
+  | "data"
+  | "about";
+
+const SETTINGS_TABS: SettingsTab[] = [
+  "models",
+  "preferences",
+  "context",
+  "memory",
+  "search",
+  "connectors",
+  "mcp",
+  "acp",
+  "acp-agents",
+  "data",
+  "about",
+];
+
 export function SettingsPage({ onChanged }: Props) {
   const navigate = useNavigate();
   const [providers, setProviders] = useState<ProviderSummary[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [meta, setMeta] = useState<{ datadir: string; defaultWorkspace: string; platform: string } | null>(null);
-  const [tab, setTab] = useState<
-    "models" | "preferences" | "context" | "memory" | "search" | "connectors" | "mcp" | "acp" | "data" | "about"
-  >("models");
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<SettingsTab>(() => {
+    const requested = searchParams.get("tab");
+    return SETTINGS_TABS.includes(requested as SettingsTab) ? (requested as SettingsTab) : "models";
+  });
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: "", baseUrl: "", apiKey: "" });
@@ -1300,6 +1331,13 @@ export function SettingsPage({ onChanged }: Props) {
           <button className={`settings-nav-item${tab === "acp" ? " active" : ""}`} onClick={() => setTab("acp")}>
             <Cable size={17} />
             <span>ACP</span>
+          </button>
+          <button
+            className={`settings-nav-item${tab === "acp-agents" ? " active" : ""}`}
+            onClick={() => setTab("acp-agents")}
+          >
+            <Bot size={17} />
+            <span>ACP agents</span>
           </button>
           <button className={`settings-nav-item${tab === "data" ? " active" : ""}`} onClick={() => setTab("data")}>
             <Database size={17} />
@@ -2368,6 +2406,8 @@ export function SettingsPage({ onChanged }: Props) {
               </section>
             </>
           )}
+
+          {tab === "acp-agents" && <AcpAgentsSettings />}
 
           {tab === "acp" && (
             <>

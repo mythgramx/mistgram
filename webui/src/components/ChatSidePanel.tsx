@@ -4,6 +4,7 @@ import { useResizable, SIDEBAR_WIDTH_DEFAULTS, SIDEBAR_WIDTH_KEYS } from "../lib
 import {
   Bot,
   Boxes,
+  Cable,
   ChevronLeft,
   Download,
   Files,
@@ -22,7 +23,7 @@ import { api, attachedFileUrl, formatBytes } from "../lib/api.ts";
 import { connectGlobal } from "../lib/ws.ts";
 import { SessionStream } from "../lib/stream.ts";
 import type { SessionAssetIds } from "../lib/sessionAssets.ts";
-import type { Artifact, AttachedFile, Design, SlideProject, SubAgentRunSummary } from "../lib/types.ts";
+import type { AcpRunSummary, Artifact, AttachedFile, Design, SlideProject, SubAgentRunSummary } from "../lib/types.ts";
 import { ArtifactPreview, ArtifactTypeIcon } from "./ArtifactPreview.tsx";
 import { BrowserPanel } from "./BrowserPanel.tsx";
 import { AttachedFileIcon } from "./AttachedFileIcon.tsx";
@@ -41,7 +42,8 @@ export type PanelTab =
   | "slides"
   | "design"
   | "terminal"
-  | "subagents";
+  | "subagents"
+  | "acp";
 
 export const PANEL_TABS: { id: PanelTab; label: string; icon: typeof FolderTree }[] = [
   { id: "files", label: "Files", icon: FolderTree },
@@ -57,6 +59,12 @@ const SUB_AGENT_TAB: { id: PanelTab; label: string; icon: typeof FolderTree } = 
   id: "subagents",
   label: "Sub-agents",
   icon: Bot,
+};
+
+const ACP_TAB: { id: PanelTab; label: string; icon: typeof FolderTree } = {
+  id: "acp",
+  label: "ACP agents",
+  icon: Cable,
 };
 
 function useAssetsRefresh(asset: "artifacts" | "slides" | "designs", refresh: () => void) {
@@ -545,6 +553,131 @@ function SubAgentsPanel({
   );
 }
 
+function AcpRunLiveView({ run, onClose }: { run: AcpRunSummary; onClose: () => void }) {
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  const streamRef = useRef<SessionStream | null>(null);
+
+  useEffect(() => {
+    const stream = new SessionStream({
+      load: api.acpRunSnapshot,
+      eventsBase: "/api/acp-agents/runs",
+    });
+    streamRef.current = stream;
+    const unsubscribe = stream.subscribe(bump);
+    void stream.open(run.id);
+    return () => {
+      unsubscribe();
+      stream.dispose();
+      streamRef.current = null;
+    };
+  }, [run.id]);
+
+  const stream = streamRef.current;
+  const messages = stream?.messages ?? [];
+  const busy = stream?.status === "running";
+  const streamingId = busy
+    ? [...messages].reverse().find((message) => message.role === "assistant" && !message.done)?.id ?? null
+    : null;
+
+  return (
+    <div className="subagent-live">
+      <div className="panel-toolbar subagent-live-head">
+        <button className="icon-btn" onClick={onClose} title="Back to ACP agents" aria-label="Back to ACP agents">
+          <ChevronLeft size={16} />
+        </button>
+        <span className="panel-toolbar-label">{run.agent}</span>
+        <span className={`dot ${stream?.status ?? run.status}`} />
+        <span className="subagent-live-id" title={run.id}>
+          {run.id}
+        </span>
+      </div>
+      <div className="subagent-live-body">
+        <MessageList
+          messages={messages}
+          streamingId={streamingId}
+          busy={Boolean(busy)}
+          loading={stream?.loading ?? true}
+          onOpenSlides={() => {}}
+          onOpenDesigns={() => {}}
+          onOpenArtifacts={() => {}}
+          onOpenAttached={() => {}}
+        />
+      </div>
+    </div>
+  );
+}
+
+function AcpRunsPanel({
+  runs,
+  focus,
+  onFocusChange,
+  onOpenPage,
+}: {
+  runs: AcpRunSummary[];
+  focus?: { id: string; nonce: number } | null;
+  onFocusChange?: (presenting: boolean) => void;
+  onOpenPage: () => void;
+}) {
+  const [selected, setSelected] = useState<string | null>(focus?.id ?? null);
+
+  useEffect(() => {
+    if (focus?.id) setSelected(focus.id);
+  }, [focus]);
+
+  const run = runs.find((value) => value.id === selected) ?? null;
+
+  useEffect(() => {
+    onFocusChange?.(Boolean(run));
+  }, [onFocusChange, run]);
+
+  useEffect(() => {
+    if (selected && !run && !focus?.id) setSelected(null);
+  }, [selected, run, focus?.id]);
+
+  if (run) return <AcpRunLiveView key={run.id} run={run} onClose={() => setSelected(null)} />;
+
+  return (
+    <div className="panel-stack">
+      <div className="panel-toolbar">
+        <span className="panel-toolbar-label">ACP agents</span>
+        <span className="artifact-count">{runs.length}</span>
+        <button className="icon-btn" onClick={onOpenPage} title="Manage ACP agents">
+          <Cable size={14} />
+        </button>
+      </div>
+      {runs.length === 0 ? (
+        <div className="asset-empty">
+          No external agent runs in this chat yet. The main agent opens them with call_connected_acp_agents.
+        </div>
+      ) : (
+        <div className="artifact-list">
+          {runs.map((value) => (
+            <button
+              key={value.id}
+              type="button"
+              className="artifact-item"
+              onClick={() => setSelected(value.id === selected ? null : value.id)}
+              title={value.task}
+            >
+              <span className="artifact-item-icon" aria-hidden="true">
+                <Cable size={15} />
+              </span>
+              <span className="artifact-item-copy">
+                <span className="artifact-item-title">
+                  {value.agent}
+                  <span className={`dot ${value.status}`} />
+                </span>
+                <span className="artifact-item-desc">{value.task}</span>
+              </span>
+              <span className="asset-badge">{value.background ? "background" : "run"}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AttachedFilesPanel({
   sessionId,
   files,
@@ -705,6 +838,8 @@ interface Props {
   directOpen?: number;
   subAgentFocus?: { id: string; nonce: number } | null;
   subAgentRuns?: SubAgentRunSummary[];
+  acpFocus?: { id: string; nonce: number } | null;
+  acpRuns?: AcpRunSummary[];
   sessionAssets?: SessionAssetIds;
   browserFocus?: { url: string; nonce: number } | null;
   onBrowserFocusHandled?: () => void;
@@ -713,6 +848,7 @@ interface Props {
 
 const EMPTY_SESSION_ASSETS: SessionAssetIds = { artifactIds: [], slideProjectIds: [], designIds: [] };
 const EMPTY_SUB_AGENT_RUNS: SubAgentRunSummary[] = [];
+const EMPTY_ACP_RUNS: AcpRunSummary[] = [];
 
 export function ChatSidePanel({
   open,
@@ -729,6 +865,8 @@ export function ChatSidePanel({
   directOpen = 0,
   subAgentFocus,
   subAgentRuns = EMPTY_SUB_AGENT_RUNS,
+  acpFocus,
+  acpRuns = EMPTY_ACP_RUNS,
   sessionAssets = EMPTY_SESSION_ASSETS,
   browserFocus,
   onBrowserFocusHandled,
@@ -740,17 +878,22 @@ export function ChatSidePanel({
   const [artifactsPresenting, setArtifactsPresenting] = useState(false);
   const [attachedPresenting, setAttachedPresenting] = useState(false);
   const [subAgentsPresenting, setSubAgentsPresenting] = useState(false);
+  const [acpPresenting, setAcpPresenting] = useState(false);
   const wasOpen = useRef(open);
   const openToContent = useRef(false);
   const lastDirectOpen = useRef(directOpen);
-  const tabs = subAgentRuns.length
-    ? [...PANEL_TABS.slice(0, 2), SUB_AGENT_TAB, ...PANEL_TABS.slice(2)]
-    : PANEL_TABS;
+  const tabs = [
+    ...PANEL_TABS.slice(0, 2),
+    ...(subAgentRuns.length ? [SUB_AGENT_TAB] : []),
+    ...(acpRuns.length ? [ACP_TAB] : []),
+    ...PANEL_TABS.slice(2),
+  ];
   const presenting =
     (tab === "slides" && slidesPresenting) ||
     (tab === "artifacts" && artifactsPresenting) ||
     (tab === "attached" && attachedPresenting) ||
-    (tab === "subagents" && subAgentsPresenting);
+    (tab === "subagents" && subAgentsPresenting) ||
+    (tab === "acp" && acpPresenting);
   const active = tabs.find((value) => value.id === tab) ?? tabs[0];
   const menuResize = useResizable({
     storageKey: SIDEBAR_WIDTH_KEYS.panelMenu,
@@ -776,6 +919,7 @@ export function ChatSidePanel({
       setArtifactsPresenting(false);
       setAttachedPresenting(false);
       setSubAgentsPresenting(false);
+      setAcpPresenting(false);
     }
   }, [open]);
 
@@ -787,13 +931,23 @@ export function ChatSidePanel({
           attachedFocus?.id ||
           designFocus?.id ||
           subAgentFocus?.id ||
+          acpFocus?.id ||
           browserFocus?.url,
       );
       setShowingMenu(!focused && !openToContent.current);
       openToContent.current = false;
     }
     wasOpen.current = open;
-  }, [open, slideFocus?.id, artifactFocus?.id, attachedFocus?.id, designFocus?.id, subAgentFocus?.id, browserFocus?.url]);
+  }, [
+    open,
+    slideFocus?.id,
+    artifactFocus?.id,
+    attachedFocus?.id,
+    designFocus?.id,
+    subAgentFocus?.id,
+    acpFocus?.id,
+    browserFocus?.url,
+  ]);
 
   useEffect(() => {
     if (
@@ -802,6 +956,7 @@ export function ChatSidePanel({
       attachedFocus?.id ||
       designFocus?.id ||
       subAgentFocus?.id ||
+      acpFocus?.id ||
       browserFocus?.url
     ) {
       setShowingMenu(false);
@@ -812,6 +967,7 @@ export function ChatSidePanel({
     attachedFocus?.nonce,
     designFocus?.nonce,
     subAgentFocus?.nonce,
+    acpFocus?.nonce,
     browserFocus?.nonce,
   ]);
 
@@ -828,6 +984,7 @@ export function ChatSidePanel({
     if (next !== "artifacts") setArtifactsPresenting(false);
     if (next !== "attached") setAttachedPresenting(false);
     if (next !== "subagents") setSubAgentsPresenting(false);
+    if (next !== "acp") setAcpPresenting(false);
     onTab(next);
   };
 
@@ -837,6 +994,7 @@ export function ChatSidePanel({
     setArtifactsPresenting(false);
     setAttachedPresenting(false);
     setSubAgentsPresenting(false);
+    setAcpPresenting(false);
     onToggle();
   };
 
@@ -846,6 +1004,7 @@ export function ChatSidePanel({
     setArtifactsPresenting(false);
     setAttachedPresenting(false);
     setSubAgentsPresenting(false);
+    setAcpPresenting(false);
     onToggle();
   };
 
@@ -980,6 +1139,14 @@ export function ChatSidePanel({
                 focus={subAgentFocus}
                 onFocusChange={setSubAgentsPresenting}
                 onOpenPage={() => navigate("/sub-agents")}
+              />
+            )}
+            {tab === "acp" && (
+              <AcpRunsPanel
+                runs={acpRuns}
+                focus={acpFocus}
+                onFocusChange={setAcpPresenting}
+                onOpenPage={() => navigate("/settings?tab=acp-agents")}
               />
             )}
           </div>

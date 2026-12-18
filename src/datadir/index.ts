@@ -36,6 +36,8 @@ export const datadir = {
   subAgents: join(DATA_DIR, "sub-agent"),
   subAgentsFile: join(DATA_DIR, "sub-agent", "sub-agent.json"),
   subAgentsOutput: join(DATA_DIR, "sub-agent", "output"),
+  acpAgents: join(DATA_DIR, "acp-agents"),
+  acpOutput: join(DATA_DIR, "acp-agents", "output"),
   customAgents: join(DATA_DIR, "custom-agent"),
   customAgentsFile: join(DATA_DIR, "custom-agent", "custom-agent.json"),
   composioCacheFile: join(DATA_DIR, "cache", "composio-toolkits.json"),
@@ -95,6 +97,8 @@ export function ensureDatadir(): void {
     datadir.designs,
     datadir.subAgents,
     datadir.subAgentsOutput,
+    datadir.acpAgents,
+    datadir.acpOutput,
     datadir.customAgents,
     datadir.lsp,
   ]) {

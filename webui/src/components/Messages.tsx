@@ -24,6 +24,7 @@ import type {
 import { api } from "../lib/api.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { requestOpenSubAgent } from "../lib/subAgentBus.ts";
+import { requestOpenAcpRun } from "../lib/acpBus.ts";
 import { Markdown } from "./Markdown.tsx";
 import { GenerativeUi } from "./GenerativeUi.tsx";
 import { splitGenerativeSegments } from "../lib/generative-ui/segments.ts";
@@ -34,6 +35,7 @@ import {
   Boxes,
   Braces,
   Brain,
+  Cable,
   Check,
   ChevronDown,
   ChevronRight,
@@ -359,6 +361,20 @@ const ToolCall = memo(function ToolCall({ call, sessionId }: { call: ToolCallVie
           >
             <Bot size={13} />
             <span>{call.subAgentName ?? "sub-agent"}</span>
+            <span className="tool-subagent-open-hint">{running ? "live output" : "output"}</span>
+            <ChevronRight size={13} />
+          </button>
+        </div>
+      )}
+      {call.acpRunId && (
+        <div className="tool-subagent-open-row">
+          <button
+            type="button"
+            className="tool-subagent-open"
+            onClick={() => requestOpenAcpRun(call.acpRunId!)}
+          >
+            <Cable size={13} />
+            <span>{call.acpAgentName ?? "ACP agent"}</span>
             <span className="tool-subagent-open-hint">{running ? "live output" : "output"}</span>
             <ChevronRight size={13} />
           </button>
@@ -758,6 +774,48 @@ function SubAgentCards({ runs, onOpen }: { runs: SubAgentCall[]; onOpen: (runId:
   );
 }
 
+interface AcpCall {
+  runId: string;
+  agent: string;
+  status: string;
+}
+
+const AcpAgentCard = memo(function AcpAgentCard({
+  run,
+  onOpen,
+}: {
+  run: AcpCall;
+  onOpen: (runId: string) => void;
+}) {
+  return (
+    <div className="slide-card">
+      <span className="slide-card-icon" aria-hidden="true">
+        <Cable size={18} />
+      </span>
+      <span className="slide-card-copy">
+        <span className="slide-card-title">{run.agent}</span>
+        <span className="slide-card-meta">
+          ACP agent · {run.status} · {run.runId}
+        </span>
+      </span>
+      <button type="button" className="slide-card-open" onClick={() => onOpen(run.runId)}>
+        Open <ChevronRight size={14} />
+      </button>
+    </div>
+  );
+});
+
+function AcpAgentCards({ runs, onOpen }: { runs: AcpCall[]; onOpen: (runId: string) => void }) {
+  if (!runs.length) return null;
+  return (
+    <div className="slide-cards" aria-label="ACP agent runs">
+      {runs.map((run) => (
+        <AcpAgentCard key={run.runId} run={run} onOpen={onOpen} />
+      ))}
+    </div>
+  );
+}
+
 /** Latest connector state per slug, in the order the connectors were first requested. */
 function connectorStates(messages: MessageView[]): ConnectorConnectState[] {
   const bySlug = new Map<string, ConnectorConnectState>();
@@ -814,6 +872,21 @@ function subAgentCalls(messages: MessageView[]): SubAgentCall[] {
       while ((match = pattern.exec(output))) {
         runs.set(match[2], { agent: match[1], runId: match[2], status: match[3] });
       }
+    }
+  }
+  return [...runs.values()];
+}
+
+function acpCalls(messages: MessageView[]): AcpCall[] {
+  const runs = new Map<string, AcpCall>();
+  for (const message of messages) {
+    for (const call of message.toolCalls ?? []) {
+      if (!call.acpRunId) continue;
+      runs.set(call.acpRunId, {
+        runId: call.acpRunId,
+        agent: call.acpAgentName ?? "ACP agent",
+        status: call.status === "running" ? "running" : call.status === "error" ? "error" : "done",
+      });
     }
   }
   return [...runs.values()];
@@ -1617,6 +1690,7 @@ function AssistantTurn({
   onOpenArtifacts,
   onOpenAttached,
   onOpenSubAgents,
+  onOpenAcpAgents,
   onOpenUrl,
   onSendMessage,
 }: {
@@ -1632,6 +1706,7 @@ function AssistantTurn({
   onOpenArtifacts: (artifactId: string) => void;
   onOpenAttached: (fileId: string) => void;
   onOpenSubAgents: (runId: string) => void;
+  onOpenAcpAgents: (runId: string) => void;
   onOpenUrl: (url: string) => void;
   onSendMessage?: (text: string) => void;
 }) {
@@ -1661,6 +1736,7 @@ function AssistantTurn({
   const artifactIds = presentedArtifactIds(visible);
   const attachedFiles = attachedFilesForTurn(visible);
   const subAgentRuns = subAgentCalls(visible);
+  const acpAgentRuns = acpCalls(visible);
   const connectors = connectorStates(visible);
   const mcps = mcpStates(visible);
   const urls = embeddedUrls(visible);
@@ -1749,6 +1825,7 @@ function AssistantTurn({
       <ConnectorCards connectors={connectors} />
       <McpCards servers={mcps} />
       <SubAgentCards runs={subAgentRuns} onOpen={onOpenSubAgents} />
+      <AcpAgentCards runs={acpAgentRuns} onOpen={onOpenAcpAgents} />
 
       {active && <Working />}
       {stopped && <div className="assistant-note">Stopped</div>}
@@ -1788,6 +1865,7 @@ interface ListProps {
   onOpenArtifacts: (artifactId: string) => void;
   onOpenAttached: (fileId: string) => void;
   onOpenSubAgent?: (runId: string) => void;
+  onOpenAcpAgent?: (runId: string) => void;
   onOpenUrl?: (url: string) => void;
   onSendMessage?: (text: string) => void;
 }
@@ -1805,6 +1883,7 @@ export function MessageList({
   onOpenArtifacts,
   onOpenAttached,
   onOpenSubAgent,
+  onOpenAcpAgent,
   onOpenUrl,
   onSendMessage,
 }: ListProps) {
@@ -1917,6 +1996,7 @@ export function MessageList({
                     onOpenArtifacts={onOpenArtifacts}
                     onOpenAttached={onOpenAttached}
                     onOpenSubAgents={onOpenSubAgent ?? (() => {})}
+                    onOpenAcpAgents={onOpenAcpAgent ?? (() => {})}
                     onOpenUrl={openUrl}
                     onSendMessage={onSendMessage}
                   />
@@ -1935,6 +2015,7 @@ export function MessageList({
               onOpenArtifacts={onOpenArtifacts}
               onOpenAttached={onOpenAttached}
               onOpenSubAgents={onOpenSubAgent ?? (() => {})}
+              onOpenAcpAgents={onOpenAcpAgent ?? (() => {})}
               onOpenUrl={openUrl}
             />
           )}

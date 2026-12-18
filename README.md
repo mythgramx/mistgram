@@ -31,6 +31,9 @@ when the tab closes, and the UI attaches to a live event stream with gap-free re
 - **Refresh-proof.** Every event has a per-session monotonic `seq`. A refresh loads a snapshot and
   resumes at `lastSeq`; nothing is lost, nothing is duplicated.
 - **Multi-session.** Any number of sessions run concurrently. Abort stops only that session.
+- **Drive other ACP agents.** Connect Claude Code, Codex, Gemini CLI, OpenCode and more from
+  Settings → ACP agents (15-agent catalogue with logos, plus any custom command) and let the main agent
+  delegate to them with native tools. Each run streams into the chat and the side panel live.
 - **Multi-agent teams.** Build unlimited teams of a leader plus any number of members, each with its own
   name, description and system prompt. The leader delegates with native tool calls, members work in
   parallel and report back, and every agent keeps its own context and transcript in one chat.
@@ -350,6 +353,30 @@ travel over ACP `session/update` notifications, and `session/cancel` stops the t
 make sense in the app's own UI — `ask_for_something`, `submit_plan`, the artifact/slide/design
 presenters, and the connector and MCP connect helpers — are hidden from ACP sessions.
 
+### Call other ACP agents
+
+The same protocol works in the other direction: Mistgram can drive other ACP agents — Claude Code, Codex,
+Gemini CLI, OpenCode, GitHub Copilot CLI, Kiro, Kimi, Augment, Junie, Mistral Vibe, Poolside, OpenHands,
+Pi, Grok Build and Qoder — so the main agent can hand a job to the agent that is best at it.
+
+Open **Settings → ACP agents**. The catalogue lists every agent with its logo, launch command and what it
+needs to sign in. **Connect** saves the command and starts the process; **Add agent** takes any command,
+arguments, environment variables and working directory if your agent is not in the list.
+
+```bash
+npm i -g @zed-industries/claude-code-acp   # or let the preset run it through npx
+```
+
+Each connected agent keeps its own login, model and billing — Mistgram only talks to it. The agent gets six
+tools: `list_available_acp_agents`, `connect_acp_agents`, `call_connected_acp_agents`,
+`start_new_acp_agent_session`, `Interrupt_acp_agent` and `delete_acp_agents`. A call runs in the chat's
+workspace, keeps one conversation per chat with that agent, and can run in the background while the main
+agent keeps working.
+
+Every run shows up in the chat: the tool row and a card link to the side panel's **ACP agents** tab, which
+streams the external agent's reasoning, tool calls and answer live — the same view a sub-agent gets.
+Sub-agents cannot start or connect external agents; only the main agent can.
+
 ### Multi-agent teams
 
 - Open **Multi-agent** from the left rail, choose **New team**, then describe the leader (name,
@@ -563,6 +590,12 @@ All tools require absolute paths and run locally on your machine.
 | `list_available_mcp_servers` | List connected MCP servers, their status and enabled tools |
 | `connect_local_mcp_server` | Register a stdio MCP server from a pasted `mcpServers` JSON entry |
 | `connect_remote_mcp` | Register a remote MCP server over HTTP/SSE, running the OAuth flow when needed |
+| `list_available_acp_agents` | List connected external ACP agents with their ids, status and version |
+| `connect_acp_agents` | Save an ACP agent launch command (command, args, env, cwd) and connect it |
+| `call_connected_acp_agents` | Run one or many ACP agents, in the foreground or in the background |
+| `start_new_acp_agent_session` | Drop the stored ACP session so the next call starts a fresh conversation |
+| `Interrupt_acp_agent` | Cancel the agent's running turn and send a new instruction |
+| `delete_acp_agents` | Stop an ACP agent process and delete its sessions and runs |
 
 ### Language servers
 

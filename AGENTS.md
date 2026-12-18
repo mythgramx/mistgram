@@ -63,7 +63,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + teams (incl. CEO + prompts) + schedules + daemon + session suite  (351 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + teams (incl. CEO + prompts) + schedules + daemon + session suite  (400 tests)
 npm run acp                     # ACP agent over stdio (same as `npx --yes mistgram`)
 
 npm run daemon -- start         # supervisor + server detached (survives terminal close / crash / reboot)
@@ -144,6 +144,17 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── store.ts           ← app side: sync the config file, ACP overview, selected agent
 │   │   ├── tools.ts           ← ACP_BLOCKED_TOOLS (app-only UI tools) + allow-list filter
 │   │   └── acp.test.ts        ← handshake, prompt turn, real tool call, cancel, config, custom agent
+│   ├── acpclient/
+│   │   ├── types.ts           ← AcpAgentRecord/View, AcpRunSummary, AcpCallResult, session records
+│   │   ├── presets.ts         ← 15-agent catalogue (Claude Code, Codex, Gemini CLI, OpenCode, …) with logos
+│   │   ├── store.ts           ← SQLite acp_agents / acp_sessions / acp_runs CRUD + output files
+│   │   ├── connection.ts      ← one child process: ndJsonStream, initialize, session/new|prompt|cancel,
+│   │   │                        fs.readTextFile/writeTextFile + requestPermission handlers, stderr tail
+│   │   ├── run.ts             ← AcpRun: RAM buffer, 16 ms delta coalescing, 2 s flush, snapshot
+│   │   ├── manager.ts         ← acpAgentManager: connect/disconnect/remove, per-chat ACP sessions,
+│   │   │                        call/interrupt/abort/reset, per-(chat, agent) turn lock, event replay
+│   │   ├── fixtures/fake-acp-agent.mjs ← hand-written ndJSON agent used by the tests
+│   │   └── acpclient.test.ts  ← real child process: connect, stream, permission, sessions, abort, removal
 │   ├── agents/
 │   │   ├── agent.ts           ← ReAct loop, tool execution, stream degradation, images
 │   │   └── prompt/system-prompt.md   ← the agent's system prompt (loaded per turn)
@@ -590,6 +601,12 @@ while (true) {                 // no iteration cap — by design
 | `list_available_mcp_servers` | yes | MCP servers with kind, status, URL/command and enabled tool names |
 | `connect_local_mcp_server` | no | registers a stdio MCP server from a pasted `mcpServers` entry and connects it |
 | `connect_remote_mcp` | no | registers a remote MCP server (OAuth or none) and waits for the sign-in card |
+| `list_available_acp_agents` | yes | external ACP agents with id, status, command and version |
+| `connect_acp_agents` | no | saves an ACP agent launch command (command + args + env + cwd) and connects it |
+| `call_connected_acp_agents` | no | runs one or many connected ACP agents, foreground (final text) or background (output file) |
+| `start_new_acp_agent_session` | no | drops the stored ACP session for this chat so the next call starts fresh |
+| `Interrupt_acp_agent` | no | cancels the running turn of an ACP agent and sends the new instruction |
+| `delete_acp_agents` | no | stops an ACP agent process and deletes its stored sessions and runs |
 | `schedule_create` | no | creates an active normal schedule for the user (one-time, interval, daily, weekly, monthly or cron) in the session workspace |
 | `schedule_list` | yes | schedules filtered by active/paused/all, with cadence and next/last run |
 | `schedule_get` | yes | one schedule: full prompt, cadence, next/last run, run count and recent runs |
@@ -1278,6 +1295,56 @@ the server and never gives up on it, plus a native boot service so the OS starts
 * **Never widen this.** The daemon only supervises; it does not add network listeners, does not run
   privileged operations, and never edits the app's data.
 
+### 6.20 ACP client: external agents (`src/acpclient/`)
+
+Mistgram is an ACP **agent** in §6.13. This is the other direction: Mistgram is an ACP **client**, so the
+main agent can hand work to Claude Code, Codex, Gemini CLI, OpenCode and any other ACP-compatible agent
+that runs on the user's machine. Each external agent stays its own program with its own login, model and
+billing; Mistgram only speaks the protocol over its stdio.
+
+* **Storage** (SQLite, `src/db/schema.ts`): `acp_agents` (id, name, command, args JSON, env JSON, cwd,
+  website, logo_url, description, preset_id, status, status_message, agent_version, protocol_version),
+  `acp_sessions` (`session_id` + `agent_id` → `acp_session_id`, `cwd`; the chat's conversation with that
+  agent) and `acp_runs` / `acp_events` (the same append-only event log contract as a sub-agent run).
+  A run's final text is written to `.mistgram/acp-agents/output/<agent>/<run-id>.md`.
+* **Catalogue** (`presets.ts`): 15 ready agents — Claude Code, Codex, Gemini CLI, OpenCode, GitHub Copilot
+  CLI, Kiro CLI, Kimi CLI, Augment Code, Junie, Mistral Vibe, Poolside, OpenHands, Pi, Grok Build, Qoder —
+  each with `command`, `args`, `website`, a favicon `logoUrl`, a one-line description and the sign-in
+  requirement. One click saves the row and starts the process; the same catalogue feeds the tool output.
+  Do not invent commands: a preset must be a real, published ACP entry point.
+* **Connection** (`connection.ts`): `spawn(command, args, {cwd, env: {...process.env, ...spec.env}})`, then
+  `ndJsonStream(child.stdout, child.stdin)` and `initialize` with
+  `clientCapabilities.fs.{readTextFile,writeTextFile}`. It answers the agent's own client requests:
+  `fs/read_text_file`, `fs/write_text_file` and `session/request_permission`. Permission requests are
+  auto-approved (`allow_always` → `allow_once` → any allow option) because there is no dialog to show and
+  the user connected this agent to let it work; a request with no allow option is cancelled. stderr is
+  kept in an 8 kB tail and is appended to connect/prompt failures so the user sees the real reason.
+* **Sessions per chat**: `(chat session id, agent id)` → one ACP session, created with the chat's
+  workspace as `cwd` and reused for every later call in that chat, so the external agent keeps its
+  context. A workspace change or `start_new_acp_agent_session` discards it.
+* **Runs** (`run.ts` + `manager.ts`): a run copies the sub-agent buffer contract exactly — monotonic seq,
+  RAM buffer, 16 ms delta coalescing, 2 s flush, snapshot merges persisted rows with the tail through
+  `withPendingTail()`. `session/update` notifications map to the normal events: `agent_message_chunk` →
+  `message_start`/`text_delta`, `agent_thought_chunk` → `reasoning_delta`, `tool_call` →
+  `tool_call` (+ `tool_call_update` → progress and `tool_result`), `plan` → ignored, so the chat panel
+  renders an external agent with the normal `MessageList`.
+* **One turn per (chat, agent)**: a `Mutex` serialises turns; a message that arrives while the agent is
+  busy is cancelled and re-sent by `interrupt()`, which is what "stop that and do this instead" means for
+  a CLI agent.
+* **Foreground vs background**: `wait_for_output: true` resolves with the final assistant text (the tool
+  result), `false` returns immediately with `run_id` + the output path and publishes `acp_run` on
+  `/api/ws` when it finishes.
+* **Events**: `acp_run` (`toolCallId`, `runId`, `agent`) links a tool call to its live run, exactly like
+  `subagent_run`; `stream.ts` sets `acpRunId`/`acpAgentName` on the call, `Messages.tsx` renders an
+  **Open** row plus a turn-level card, and the side panel's **ACP agents** tab streams the run through
+  the same `SessionStream` (`eventsBase: "/api/acp-agents/runs"`).
+* **Sub-agents cannot use these connections**: all six tools are in `SUB_AGENT_BLOCKED_TOOLS`. Only the
+  main agent may start another agent (same rule as the MCP/Composio management tools).
+* **Settings → ACP agents** (`AcpAgentsSettings.tsx`): summary strip, search, connected-agent rows
+  (status, version, command, connect/disconnect/edit/delete) and the logo catalogue with a Connect
+  button per agent, plus a full custom form (name, command, args, env, cwd, website, logo, description).
+  `?tab=acp-agents` deep-links to it. Styles: `styles/features/acp-agents.css`.
+
 ## 7. API reference
 
 ### Multi-agent teams
@@ -1417,6 +1484,23 @@ lives in `connector_settings` and `connectors`.
 | `GET` | `/api/acp` | command, editor JSON, config path, agents, active provider/model, readiness |
 | `PUT` | `/api/acp` | `{agent}` — `default` or a custom agent name; rewrites the shared config |
 | `POST` | `/api/acp/sync` | rewrite `~/.mistgram/acp.json` from the current settings |
+
+### ACP client (external agents)
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/acp-agents` | agents + catalogue presets + counts + store file |
+| `GET` | `/api/acp-agents/presets` | the 15-agent catalogue only |
+| `POST` | `/api/acp-agents` | save and connect `{name, command, args, env?, cwd?, website?, logoUrl?, description?, presetId?}`; `400 {error, agent}` when it is saved but will not start |
+| `POST` | `/api/acp-agents/presets/:presetId/connect` | one-click connect from the catalogue |
+| `GET` | `/api/acp-agents/:id` | one agent with live connection state |
+| `PATCH` | `/api/acp-agents/:id` | update the launch spec, restart the process, report `error` when it fails |
+| `DELETE` | `/api/acp-agents/:id` | abort its runs, stop the process, delete the row |
+| `POST` | `/api/acp-agents/:id/connect` · `/disconnect` | start / stop the process |
+| `GET` | `/api/acp-agents/runs?session=` | runs of one chat (newest first) |
+| `GET` | `/api/acp-agents/runs/:runId` | run snapshot `{session, messages, lastSeq}` |
+| `GET` | `/api/acp-agents/runs/:runId/events?after=` | **SSE** replay + live for one external agent turn |
+| `POST` | `/api/acp-agents/runs/:runId/abort` | abort only that run |
 
 ### Providers / models / settings / files
 
@@ -1728,8 +1812,10 @@ Single source of truth for one session's view.
 
 ### Settings
 
-`/settings` is a page with a left rail: **Models**, **Preferences**, **Context**, **Connectors**, **Data**,
-**About**. Connectors stores the Composio API key, Composio user id and the global "Allow sub-agents to use
+`/settings` is a page with a left rail: **Models**, **Preferences**, **Context**, **Memory**, **Search**,
+**Connectors**, **MCP**, **ACP**, **ACP agents**, **Data**, **About** (`?tab=<name>` deep-links to one,
+`SettingsTab` + `SETTINGS_TABS` are the allow-list). **ACP agents** is the external-agent catalogue from
+§6.20. Connectors stores the Composio API key, Composio user id and the global "Allow sub-agents to use
 connected apps" switch, and links to `/connectors`; the key is masked after saving and "Remove key" clears it.
 Models lists
 every provider with a logo resolved from the provider's `docsUrl`/`baseUrl` domain (Google favicon
@@ -1805,6 +1891,7 @@ live inside `.app`, so they scale and remain centered with the rest of the UI.
 | `tool_progress` | `toolCallId`, `stream: "stdout"\|"stderr"`, `chunk` |
 | `tool_result` | `toolCallId`, `name`, `output`, `isError`, `durationMs` |
 | `subagent_run` | `toolCallId`, `runId`, `agent` — links a tool call to its live sub-agent run |
+| `acp_run` | `toolCallId`, `runId`, `agent`, `status` — links a tool call to its live external ACP agent run |
 | `connector_connect` | `toolCallId`, `connector` (`slug`, `name`, `logo?`, `appUrl?`), `url`, `status` (`pending`\|`connected`\|`failed`\|`timeout`\|`needs_auth`), `message?`, `connectedAccountId?` |
 | `mcp_connect` | `toolCallId`, `server` (`id`, `name`, `kind` `remote`\|`local`, `logo?`, `url?`), `url?`, `status` (`pending`\|`connected`\|`failed`\|`timeout`\|`needs_auth`), `message?` |
 | `message_end` | `messageId`, `finishReason?` |
@@ -1840,8 +1927,8 @@ MCP settings live in the `mcp_settings` table (`sub_agent_access`), not in `sett
 ### Automated
 
 ```bash
-npm test            # 351 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
-                    # src/composio/**, src/mcp/**, src/acp/**, src/search/**, src/scrape/**, src/memory/**
+npm test            # 400 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
+                    # src/composio/**, src/mcp/**, src/acp/**, src/acpclient/**, src/search/**, src/scrape/**, src/memory/**
                     # (registry + background memory agent), src/knowledge/**, src/teams/** (types, chat,
                     # manager), src/schedules/** (cron, timezone, next-run, store, tick, webhook) and
                     # src/session/**
@@ -2127,6 +2214,17 @@ the `bin`/`files`/`tsx` entries in `package.json`, `/api/acp` + Settings → ACP
 Keep stdout protocol-only, keep `AgentRunSession` in sync with `src/agents/agent.ts`, keep the editor JSON
 a single `npx --yes mistgram` command, and verify with `npm test` plus a real editor or the stdio probe
 (`initialize` → `session/new` → `session/prompt`).
+
+**Changing the ACP client** → `src/acpclient/*` (types, presets, store, connection, run, manager), the six
+tools in `src/tools/` (+ their tests) and `src/subagents/tools.ts` (keep all six blocked for sub-agents),
+`src/db/schema.ts` (`acp_agents`, `acp_sessions`, `acp_runs`, `acp_events`) + `src/worker/writer.ts`
+allow-list, `src/server/routes/acpAgents.ts` + `src/server/index.ts`, `src/session/events.ts` (`acp_run`
++ `materialize`), `webui/src/lib/stream.ts`, `webui/src/components/AcpAgentsSettings.tsx` /
+`AcpLogo.tsx`, the Settings `acp-agents` tab, the side panel ACP tab + `Messages.tsx` cards, and
+`styles/features/acp-agents.css`. Keep one ACP session per (chat, agent), keep the 2 s flush + RAM-tail
+contract, keep the six tools out of reach of sub-agents, keep permission auto-approval explicit, and
+verify with `npm test` (a real child process, no mocks) plus a real agent: connect → tool call → chat card
+→ Open → panel stream.
 
 **Changing search or scraping** → `src/search/*` (providers, settings, masked view), `src/scrape/*`
 (extraction, Firecrawl), the four tools in `src/tools/`, `src/server/routes/settings.ts`, the Settings

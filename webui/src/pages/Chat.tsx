@@ -10,10 +10,12 @@ import { NEW_ISSUE_URL } from "../lib/links.ts";
 import { downloadChatJson, downloadHtml, downloadMarkdown, printConversation } from "../lib/exportChat.ts";
 import { sessionAssetIds, sessionEmbeddedUrls } from "../lib/sessionAssets.ts";
 import { onOpenSubAgentRequest } from "../lib/subAgentBus.ts";
+import { onOpenAcpRunRequest } from "../lib/acpBus.ts";
 import type {
   Attachment,
   ContextRunSummary,
   SettingsResponse,
+  AcpRunSummary,
   SubAgentRunSummary,
   MemoryAgentStatus,
   TeamAgentStatus,
@@ -64,8 +66,10 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
   const [panelAttachedFocus, setPanelAttachedFocus] = useState<{ id: string; nonce: number } | null>(null);
   const [panelDirectOpen, setPanelDirectOpen] = useState(0);
   const [panelSubAgentFocus, setPanelSubAgentFocus] = useState<{ id: string; nonce: number } | null>(null);
+  const [panelAcpFocus, setPanelAcpFocus] = useState<{ id: string; nonce: number } | null>(null);
   const [panelBrowserFocus, setPanelBrowserFocus] = useState<{ url: string; nonce: number } | null>(null);
   const [subAgentRuns, setSubAgentRuns] = useState<SubAgentRunSummary[]>([]);
+  const [acpRuns, setAcpRuns] = useState<AcpRunSummary[]>([]);
   const [contextRuns, setContextRuns] = useState<ContextRunSummary[]>([]);
   const [contextOpen, setContextOpen] = useState(false);
   const [memoryAgent, setMemoryAgent] = useState<MemoryAgentStatus | null>(null);
@@ -104,6 +108,14 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
       .catch(() => {});
   }, [activeSessionId]);
 
+  const refreshAcpRuns = useCallback(() => {
+    if (!activeSessionId) return;
+    api
+      .acpRuns(activeSessionId)
+      .then((res) => setAcpRuns(res.runs))
+      .catch(() => {});
+  }, [activeSessionId]);
+
   const refreshContextRuns = useCallback(() => {
     if (!activeSessionId) return;
     api
@@ -123,14 +135,16 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
   useEffect(() => {
     if (!activeSessionId) return;
     refreshSubAgentRuns();
+    refreshAcpRuns();
     refreshContextRuns();
     refreshMemoryAgent();
     return connectGlobal((event) => {
       if (event.type === "subagent_run" && event.sessionId === activeSessionId) refreshSubAgentRuns();
+      if (event.type === "acp_run" && event.sessionId === activeSessionId) refreshAcpRuns();
       if (event.type === "context_run" && event.sessionId === activeSessionId) refreshContextRuns();
       if (event.type === "memory_run" && event.sessionId === activeSessionId) refreshMemoryAgent();
     });
-  }, [activeSessionId, refreshSubAgentRuns, refreshContextRuns, refreshMemoryAgent]);
+  }, [activeSessionId, refreshSubAgentRuns, refreshAcpRuns, refreshContextRuns, refreshMemoryAgent]);
 
   // A team chat and a normal chat share this page. Ask the team endpoint first: a 404 means this
   // is an ordinary session, so the normal stream opens unchanged.
@@ -407,6 +421,22 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
   );
 
   useEffect(() => onOpenSubAgentRequest(openSubAgent), [openSubAgent]);
+
+  const openAcpRun = useCallback(
+    (runId: string) => {
+      if (embedded) {
+        navigate(`/chat/session=${id}`);
+        return;
+      }
+      refreshAcpRuns();
+      setPanelAcpFocus((previous) => ({ id: runId, nonce: (previous?.nonce ?? 0) + 1 }));
+      setPanelTab("acp");
+      setPanelOpen(true);
+    },
+    [embedded, id, navigate, refreshAcpRuns],
+  );
+
+  useEffect(() => onOpenAcpRunRequest(openAcpRun), [openAcpRun]);
 
   const changeWorkspace = async (path: string) => {
     if (!id) return;
@@ -763,6 +793,7 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
         onOpenArtifacts={openArtifact}
         onOpenAttached={openAttached}
         onOpenSubAgent={openSubAgent}
+        onOpenAcpAgent={openAcpRun}
         onOpenUrl={openUrl}
         onSendMessage={sendFromGeneratedUi}
       />
@@ -819,6 +850,8 @@ export function Chat({ id, embedded = false, settings, onOpenSettings, refreshSe
             directOpen={panelDirectOpen}
             subAgentFocus={panelSubAgentFocus}
             subAgentRuns={subAgentRuns}
+            acpFocus={panelAcpFocus}
+            acpRuns={acpRuns}
             sessionAssets={sessionAssets}
             browserFocus={panelBrowserFocus}
             onBrowserFocusHandled={() => setPanelBrowserFocus(null)}

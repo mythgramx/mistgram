@@ -53,6 +53,12 @@ import { scheduleUpdateTool } from "./schedule_update/tool.ts";
 import { scheduleControlTool } from "./schedule_control/tool.ts";
 import { scheduleRunNowTool } from "./schedule_run_now/tool.ts";
 import { scheduleDeleteTool } from "./schedule_delete/tool.ts";
+import { listAvailableAcpAgentsTool } from "./list_available_acp_agents/tool.ts";
+import { connectAcpAgentsTool } from "./connect_acp_agents/tool.ts";
+import { callConnectedAcpAgentsTool } from "./call_connected_acp_agents/tool.ts";
+import { startNewAcpAgentSessionTool } from "./start_new_acp_agent_session/tool.ts";
+import { interruptAcpAgentTool } from "./Interrupt_acp_agent/tool.ts";
+import { deleteAcpAgentsTool } from "./delete_acp_agents/tool.ts";
 import { getTeamMembersStatusTool } from "./get_team_members_status/tool.ts";
 import { listAgentTeamMembersTool } from "./list_agent_team_members/tool.ts";
 import { TEAM_TOOL_NAMES } from "../teams/types.ts";
@@ -118,6 +124,12 @@ export const ALL_TOOLS: ToolDef[] = [
   scheduleControlTool,
   scheduleRunNowTool,
   scheduleDeleteTool,
+  listAvailableAcpAgentsTool,
+  connectAcpAgentsTool,
+  callConnectedAcpAgentsTool,
+  startNewAcpAgentSessionTool,
+  interruptAcpAgentTool,
+  deleteAcpAgentsTool,
 ] as ToolDef[];
 
 const byName = new Map(ALL_TOOLS.map((t) => [t.name, t]));

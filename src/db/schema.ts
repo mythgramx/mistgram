@@ -418,4 +418,64 @@ CREATE TABLE IF NOT EXISTS schedule_runs (
 
 CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule ON schedule_runs(schedule_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_schedule_runs_status ON schedule_runs(status, started_at DESC);
+
+CREATE TABLE IF NOT EXISTS acp_agents (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  command TEXT NOT NULL,
+  args TEXT NOT NULL DEFAULT '[]',
+  env TEXT NOT NULL DEFAULT '{}',
+  cwd TEXT,
+  website TEXT,
+  logo_url TEXT,
+  description TEXT,
+  preset_id TEXT,
+  status TEXT NOT NULL DEFAULT 'disconnected',
+  status_message TEXT,
+  agent_version TEXT,
+  protocol_version INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_acp_agents_name ON acp_agents(name);
+
+CREATE TABLE IF NOT EXISTS acp_agent_sessions (
+  session_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  acp_session_id TEXT NOT NULL,
+  cwd TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (session_id, agent_id)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS acp_runs (
+  id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL,
+  agent_name TEXT NOT NULL,
+  session_id TEXT,
+  task TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'running',
+  workspace TEXT NOT NULL,
+  output_path TEXT,
+  background INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  last_seq INTEGER NOT NULL DEFAULT 0,
+  persisted_seq INTEGER NOT NULL DEFAULT 0,
+  error TEXT
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS idx_acp_runs_session ON acp_runs(session_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_acp_runs_updated ON acp_runs(updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS acp_events (
+  run_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  data TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  PRIMARY KEY (run_id, seq)
+) WITHOUT ROWID;
 `;

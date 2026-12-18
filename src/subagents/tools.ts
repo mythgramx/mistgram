@@ -30,6 +30,13 @@ export const SUB_AGENT_BLOCKED_TOOLS = new Set([
   "schedule_control",
   "schedule_run_now",
   "schedule_delete",
+  // External ACP agents are user-facing connections: only the main agent may manage or call them.
+  "list_available_acp_agents",
+  "connect_acp_agents",
+  "call_connected_acp_agents",
+  "start_new_acp_agent_session",
+  "Interrupt_acp_agent",
+  "delete_acp_agents",
   ...TEAM_TOOL_NAMES,
 ]);
 

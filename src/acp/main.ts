@@ -92,6 +92,9 @@ try {
 
 const { app } = createAcpApp(runtime);
 
+const { acpAgentManager } = await import("../acpclient/manager.ts");
+await acpAgentManager.init();
+
 // Connector and MCP tools come from the app's saved servers; they are not needed to answer
 // `initialize`, so they load in the background like the server does.
 void refreshConnectedToolkits().catch((err) => log.warn(`connector tools not loaded: ${(err as Error).message}`));

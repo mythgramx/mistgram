@@ -195,6 +195,17 @@ export const db = {
     await call({ type: "flushMemory", runId, rows, lastSeq, ...extra });
   },
 
+  /** Persist a batch of coalesced external ACP agent run events in one transaction. */
+  async flushAcp(
+    runId: string,
+    rows: EventRow[],
+    lastSeq: number,
+    extra?: { status?: string; outputPath?: string | null; error?: string | null },
+  ) {
+    if (!rows.length && !extra) return;
+    await call({ type: "flushAcp", runId, rows, lastSeq, ...extra });
+  },
+
   async exec(sql: string, params?: unknown[]) {
     await call({ type: "exec", sql, params });
   },

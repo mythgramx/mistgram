@@ -59,6 +59,16 @@ type Inbound =
       report?: string | null;
       error?: string | null;
     }
+  | {
+      id: number;
+      type: "flushAcp";
+      runId: string;
+      rows: EventRow[];
+      lastSeq: number;
+      status?: string;
+      outputPath?: string | null;
+      error?: string | null;
+    }
   | { id: number; type: "exec"; sql: string; params?: unknown[] }
   | { id: number; type: "execMany"; statements: { sql: string; params?: unknown[] }[] }
   | { id: number; type: "close" };
@@ -302,6 +312,35 @@ async function handle(msg: Inbound) {
           msg.tokens?.total ?? 0,
           msg.runId,
         ],
+      );
+      await db.exec("COMMIT");
+    } catch (err) {
+      try {
+        await db.exec("ROLLBACK");
+      } catch {}
+      throw err;
+    }
+    return;
+  }
+  if (msg.type === "flushAcp") {
+    await db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const row of msg.rows) {
+        await db.run(
+          "INSERT OR REPLACE INTO acp_events(run_id, seq, type, data, ts) VALUES (?,?,?,?,?)",
+          [msg.runId, row.seq, row.type, row.data, row.ts],
+        );
+      }
+      await db.run(
+        `UPDATE acp_runs SET
+           last_seq = MAX(last_seq, ?),
+           persisted_seq = MAX(persisted_seq, ?),
+           updated_at = ?,
+           status = COALESCE(?, status),
+           output_path = COALESCE(?, output_path),
+           error = ?
+         WHERE id = ?`,
+        [msg.lastSeq, msg.lastSeq, Date.now(), msg.status ?? null, msg.outputPath ?? null, msg.error ?? null, msg.runId],
       );
       await db.exec("COMMIT");
     } catch (err) {

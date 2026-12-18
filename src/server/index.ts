@@ -27,6 +27,7 @@ import { browserRouter } from "./routes/browser.ts";
 import { connectorsRouter } from "./routes/connectors.ts";
 import { mcpRouter } from "./routes/mcp.ts";
 import { acpRouter } from "./routes/acp.ts";
+import { acpAgentsRouter } from "./routes/acpAgents.ts";
 import { memoryRouter } from "./routes/memory.ts";
 import { knowledgeRouter } from "./routes/knowledge.ts";
 import { ceosRouter } from "./routes/ceos.ts";
@@ -50,6 +51,7 @@ import { refreshAllConnections as refreshMcpConnections, shutdownMcp } from "../
 import { rememberPublicBaseUrl, requestBaseUrl } from "../mcp/public-url.ts";
 import { refreshConnectedToolkits } from "../composio/tools.ts";
 import { subAgentManager } from "../subagents/manager.ts";
+import { acpAgentManager } from "../acpclient/manager.ts";
 import { contextRunManager } from "../context/compact/manager.ts";
 import { memoryAgentManager } from "../memory/agent/manager.ts";
 import { teamChatManager } from "../teams/manager.ts";
@@ -109,6 +111,7 @@ async function main() {
   await ensureMcpSettings();
   await manager.init();
   await subAgentManager.init();
+  await acpAgentManager.init();
   await contextRunManager.init();
   await memoryAgentManager.init();
   await teamChatManager.init();
@@ -180,6 +183,7 @@ async function main() {
   app.use("/api/connectors", connectorsRouter);
   app.use("/api/mcp", mcpRouter);
   app.use("/api/acp", acpRouter);
+  app.use("/api/acp-agents", acpAgentsRouter);
   app.use("/api/memory", memoryRouter);
   app.use("/api/knowledge", knowledgeRouter);
   app.use("/api/teams", teamsRouter);
@@ -271,6 +275,7 @@ async function main() {
       await shutdownMcp();
       await manager.shutdown();
       await subAgentManager.shutdown();
+      await acpAgentManager.shutdown();
       await contextRunManager.shutdown();
       await memoryAgentManager.shutdown();
       await teamChatManager.shutdown();

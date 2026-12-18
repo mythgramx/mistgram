@@ -132,6 +132,8 @@ export interface ToolCallView {
   durationMs?: number;
   subAgentRunId?: string;
   subAgentName?: string;
+  acpRunId?: string;
+  acpAgentName?: string;
   attachedFiles?: AttachedFile[];
   userInput?: UserInputState;
   connector?: ConnectorConnectState;
@@ -535,6 +537,73 @@ export interface SubAgentDetail {
 export interface SubAgentToolInfo {
   name: string;
   description: string;
+}
+
+export type AcpAgentStatus = "connected" | "disconnected" | "error";
+
+export interface AcpAgent {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  cwd: string | null;
+  website: string | null;
+  logoUrl: string | null;
+  description: string | null;
+  presetId: string | null;
+  status: AcpAgentStatus;
+  statusMessage: string | null;
+  agentVersion: string | null;
+  protocolVersion: number | null;
+  createdAt: number;
+  updatedAt: number;
+  connected: boolean;
+  runningRuns: number;
+}
+
+export interface AcpPreset {
+  id: string;
+  name: string;
+  description: string;
+  command: string;
+  args: string[];
+  website: string;
+  logoUrl: string;
+  requirement: string;
+}
+
+/** What the Settings form posts; the server accepts args/env as text or arrays. */
+export interface AcpAgentDraft {
+  name: string;
+  command: string;
+  args?: string | string[];
+  env?: string | Record<string, string>;
+  cwd?: string | null;
+  website?: string | null;
+  logoUrl?: string | null;
+  description?: string | null;
+}
+
+export interface AcpAgentsResponse {
+  agents: AcpAgent[];
+  presets: AcpPreset[];
+  counts: { total: number; connected: number; presets: number };
+  storeFile: string;
+}
+
+export interface AcpRunSummary {
+  id: string;
+  agentId: string;
+  agent: string;
+  sessionId: string | null;
+  task: string;
+  status: string;
+  background: boolean;
+  outputPath: string | null;
+  error: string | null;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface SubAgentRunSummary {

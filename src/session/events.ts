@@ -101,6 +101,7 @@ export type AgentEvent =
   | { type: "tool_progress"; toolCallId: string; stream: "stdout" | "stderr"; chunk: string }
   | { type: "tool_result"; toolCallId: string; name: string; output: string; isError: boolean; durationMs: number }
   | { type: "subagent_run"; toolCallId: string; runId: string; agent: string }
+  | { type: "acp_run"; toolCallId: string; runId: string; agent: string }
   | { type: "attached_files"; toolCallId: string; files: AttachedFileRecord[] }
   | {
       type: "user_input_request";
@@ -253,6 +254,8 @@ export interface ToolCallView {
   durationMs?: number;
   subAgentRunId?: string;
   subAgentName?: string;
+  acpRunId?: string;
+  acpAgentName?: string;
   attachedFiles?: AttachedFileRecord[];
   userInput?: UserInputState;
   connector?: ConnectorConnectState;
@@ -491,6 +494,14 @@ export function materialize(events: { seq: number; type: string; data: string; t
         if (view) {
           view.subAgentRunId = payload.runId;
           view.subAgentName = payload.agent;
+        }
+        break;
+      }
+      case "acp_run": {
+        const view = toolIndex.get(payload.toolCallId);
+        if (view) {
+          view.acpRunId = payload.runId;
+          view.acpAgentName = payload.agent;
         }
         break;
       }

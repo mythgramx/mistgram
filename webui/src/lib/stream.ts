@@ -364,6 +364,14 @@ export class SessionStream {
         this.updateTool(call);
         break;
       }
+      case "acp_run": {
+        const call = this.tools.get(payload.toolCallId);
+        if (!call) break;
+        call.acpRunId = payload.runId;
+        call.acpAgentName = payload.agent;
+        this.updateTool(call);
+        break;
+      }
       case "attached_files": {
         const files = (payload.files ?? []) as AttachedFile[];
         const merged = new Map(this.attachedFiles.map((file) => [file.id, file]));
