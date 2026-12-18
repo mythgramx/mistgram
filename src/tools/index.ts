@@ -46,6 +46,13 @@ import { connectRemoteMcpTool } from "./connect_remote_mcp/tool.ts";
 import { memorySearchTool } from "./memory_search/tool.ts";
 import { knowledgeSearchTool } from "./knowledge_search/tool.ts";
 import { delegateTaskOrSendMessageTool } from "./delegate_task_or_send_message/tool.ts";
+import { scheduleCreateTool } from "./schedule_create/tool.ts";
+import { scheduleListTool } from "./schedule_list/tool.ts";
+import { scheduleGetTool } from "./schedule_get/tool.ts";
+import { scheduleUpdateTool } from "./schedule_update/tool.ts";
+import { scheduleControlTool } from "./schedule_control/tool.ts";
+import { scheduleRunNowTool } from "./schedule_run_now/tool.ts";
+import { scheduleDeleteTool } from "./schedule_delete/tool.ts";
 import { getTeamMembersStatusTool } from "./get_team_members_status/tool.ts";
 import { listAgentTeamMembersTool } from "./list_agent_team_members/tool.ts";
 import { TEAM_TOOL_NAMES } from "../teams/types.ts";
@@ -104,6 +111,13 @@ export const ALL_TOOLS: ToolDef[] = [
   delegateTaskOrSendMessageTool,
   getTeamMembersStatusTool,
   listAgentTeamMembersTool,
+  scheduleCreateTool,
+  scheduleListTool,
+  scheduleGetTool,
+  scheduleUpdateTool,
+  scheduleControlTool,
+  scheduleRunNowTool,
+  scheduleDeleteTool,
 ] as ToolDef[];
 
 const byName = new Map(ALL_TOOLS.map((t) => [t.name, t]));

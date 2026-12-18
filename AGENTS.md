@@ -590,6 +590,13 @@ while (true) {                 // no iteration cap — by design
 | `list_available_mcp_servers` | yes | MCP servers with kind, status, URL/command and enabled tool names |
 | `connect_local_mcp_server` | no | registers a stdio MCP server from a pasted `mcpServers` entry and connects it |
 | `connect_remote_mcp` | no | registers a remote MCP server (OAuth or none) and waits for the sign-in card |
+| `schedule_create` | no | creates an active normal schedule for the user (one-time, interval, daily, weekly, monthly or cron) in the session workspace |
+| `schedule_list` | yes | schedules filtered by active/paused/all, with cadence and next/last run |
+| `schedule_get` | yes | one schedule: full prompt, cadence, next/last run, run count and recent runs |
+| `schedule_update` | no | replaces only the task prompt; timing is never re-normalized |
+| `schedule_control` | no | pauses (`off`) or resumes (`on`) a schedule without deleting it |
+| `schedule_run_now` | no | starts a run immediately and returns; the run continues as a normal chat |
+| `schedule_delete` | no | deletes a schedule and stops future runs (started chats are kept) |
 
 `lsp` is the only tool with its own subsystem (`src/lsp/`): `servers.ts` maps an extension to a built-in
 server (TypeScript, Python, Go, Rust, C/C++, Java, C#, Ruby, PHP, Kotlin, Swift, Lua, Zig, Bash, JSON,
@@ -1198,6 +1205,16 @@ streaming, refresh replay, abort, queue, context management, export and the side
 * **Mounting order matters.** `automationHooksRouter` is registered **before** `express.json` because the
   HMAC is computed over the exact bytes; it applies its own `express.raw({ limit: "1mb" })`. Every other
   router stays on the JSON parser.
+* **Agent tools.** Seven native tools let the agent manage schedules for the user:
+  `schedule_create`, `schedule_list`, `schedule_get`, `schedule_update`, `schedule_control`,
+  `schedule_run_now`, `schedule_delete` (`src/tools/schedule_*/`, shared helpers in
+  `src/tools/schedule_shared.ts`). `schedule_create` maps the tool cadences onto the stored trigger
+  kinds (`one_time` → `once`, `every_x` → `interval`, `daily`, `weekly`, `monthly`, `custom_cron` →
+  `cron`), always creates a `normal` schedule in the session workspace with the default agent, and
+  activates it. `schedule_update` writes the prompt straight to the store: re-normalizing the trigger
+  would shift an interval's phase and reject a finished one-time schedule. `schedule_run_now` returns
+  immediately. The seven tools are in `SUB_AGENT_BLOCKED_TOOLS`; `schedule_list` and `schedule_get`
+  are read-only.
 * **UI.** `/automations` (`pages/Automations.tsx`) is a `lazy()` route with a `PageSkeleton` fallback, so
   the page never grows the main bundle. Cards show method, active/paused/running state, next and last
   run, agent, error, and Run now/Stop, Edit, History plus a `…` menu (Pause, History, Duplicate, Copy
@@ -2051,7 +2068,9 @@ status` → `daemon stop` cycle.
 store, manager), `src/db/schema.ts` (`schedules`, `schedule_runs`, `sessions.schedule_id`) + the
 `ALTER TABLE` migration in `src/db/index.ts`, `src/server/routes/automations.ts` and
 `automationHooks.ts` (keep the hooks router **before** `express.json`), `src/session/manager.ts`
-(`create({ scheduleId })`), `src/session/bus.ts` (`schedule`, `schedule_run`), `webui/src/pages/Automations.tsx`,
+(`create({ scheduleId })`), `src/session/bus.ts` (`schedule`, `schedule_run`), the seven
+`schedule_*` tools in `src/tools/` (+ tests, `schedule_shared.ts`, `SUB_AGENT_BLOCKED_TOOLS`),
+`webui/src/pages/Automations.tsx`,
 `lib/api.ts` / `lib/types.ts` / `lib/ws.ts`, the rail button in `Sidebar.tsx`, `App.tsx` (lazy route +
 `PageSkeleton`), and `styles/features/automations.css`. Keep the preview and the tick on the same
 `nextRunAfter()`, keep `next_run_at` advanced before a run starts, keep webhook auth on the raw body, and

@@ -22,6 +22,14 @@ export const SUB_AGENT_BLOCKED_TOOLS = new Set([
   "list_available_mcp_servers",
   "connect_local_mcp_server",
   "connect_remote_mcp",
+  // Schedule management is user-facing: a sub-agent must never create or change automations.
+  "schedule_create",
+  "schedule_list",
+  "schedule_get",
+  "schedule_update",
+  "schedule_control",
+  "schedule_run_now",
+  "schedule_delete",
   ...TEAM_TOOL_NAMES,
 ]);
 
