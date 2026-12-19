@@ -63,6 +63,7 @@ import { deleteAcpAgentsTool } from "./delete_acp_agents/tool.ts";
 import { getTeamMembersStatusTool } from "./get_team_members_status/tool.ts";
 import { listAgentTeamMembersTool } from "./list_agent_team_members/tool.ts";
 import { TEAM_TOOL_NAMES } from "../teams/types.ts";
+import { CHANNEL_BLOCKED_TOOLS } from "../channels/blocked.ts";
 import {
   composioToolSpecs,
   executeRegisteredComposioTool,
@@ -154,6 +155,8 @@ export interface ToolSpecFeatures {
   team?: boolean;
   /** When false, `generate_speech` is not offered (Piper is not installed). */
   speech?: boolean;
+  /** Channel sessions hide tools that need the app's own dialogs and side panels. */
+  channel?: boolean;
 }
 
 export function toolSpecs(
@@ -168,6 +171,7 @@ export function toolSpecs(
     .filter((t) => (t.name === "memory_search" ? features?.memory !== false : true))
     .filter((t) => (TEAM_TOOL_NAMES.has(t.name) ? features?.team === true : true))
     .filter((t) => (t.name === "generate_speech" ? features?.speech !== false : true))
+    .filter((t) => (features?.channel === true ? !CHANNEL_BLOCKED_TOOLS.has(t.name) : true))
     .filter((t) => !allow || allow.has(t.name))
     .map((t) => ({
       type: "function" as const,

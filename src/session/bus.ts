@@ -12,6 +12,8 @@ export interface SessionSummary {
   teamId?: string | null;
   /** Set when an automation started this chat. */
   scheduleId?: string | null;
+  /** Set when a messaging channel started this chat. */
+  channelId?: string | null;
   createdAt: number;
   updatedAt: number;
   totalTokens: number;
@@ -35,7 +37,8 @@ export interface GlobalEvent {
     | "mcp"
     | "schedule"
     | "schedule_run"
-    | "voice";
+    | "voice"
+    | "channel";
   sessionId?: string;
   status?: string;
   title?: string;

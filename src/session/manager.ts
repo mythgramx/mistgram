@@ -119,6 +119,8 @@ class SessionManager {
     contextWindow?: number | null;
     /** Automation that started this chat, so the sidebar and the automation page can link it. */
     scheduleId?: string | null;
+    /** Channel conversation that owns this chat, so the agent hides in-app tools. */
+    channelId?: string | null;
   }) {
     const id = newSessionId();
     const providerId = input.providerId ?? (await repo.getSetting("default_provider"));
@@ -140,6 +142,7 @@ class SessionManager {
       modelId,
       customAgent,
       scheduleId: input.scheduleId ?? null,
+      channelId: input.channelId ?? null,
       contextWindow,
     });
     const row = (await repo.getSession(id))!;
@@ -163,6 +166,7 @@ class SessionManager {
         customAgent: live?.customAgent ?? row.custom_agent ?? null,
         teamId: live?.teamId ?? row.team_id ?? null,
         scheduleId: live?.scheduleId ?? row.schedule_id ?? null,
+        channelId: live?.channelId ?? row.channel_id ?? null,
         createdAt: row.created_at,
         updatedAt: live?.updatedAt ?? row.updated_at,
         totalTokens: live?.usage.total ?? row.total_tokens,
@@ -406,6 +410,7 @@ class SessionManager {
       reasoningEffort,
       temperature: Number.isFinite(temperature as number) ? temperature : null,
       maxTokens: Number.isFinite(maxTokens as number) ? maxTokens : null,
+      channel: Boolean(session.channelId),
     };
   }
 

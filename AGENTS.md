@@ -63,7 +63,7 @@ npm run dev                     # backend, tsx watch (does not start the UI)
 npm start                       # backend, no watch
 cd webui && npm run dev         # UI dev server on :2000 with /api proxy
 
-npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + teams (incl. CEO + prompts) + schedules + daemon + voice + session suite  (411 tests)
+npm test                        # tool + terminal + custom-agent + context + composio + mcp + acp + search + scrape + memory + knowledge + teams (incl. CEO + prompts) + schedules + daemon + voice + channels + session suite  (428 tests)
 npm run acp                     # ACP agent over stdio (same as `npx --yes mistgram`)
 
 npm run daemon -- start         # supervisor + server detached (survives terminal close / crash / reboot)
@@ -125,6 +125,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 .
 ├── AGENTS.md                  ← this file
 ├── README.md                  ← user-facing docs (features, setup, screenshots)
+├── docs/channels.md           ← Telegram / WhatsApp / WeChat / Discord / Slack / webchat setup and limits
 ├── .agents/                   ← agent skills: ui-ux-pro-max, frontend-design; see .agents/README.md
 ├── skills-lock.json           ← pinned source + hash for installed agent skills
 ├── package.json               ← backend deps + scripts (type: module)
@@ -284,10 +285,28 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 │   │   ├── terminal.ts        ← `/api/terminal` WebSocket bridge (input, resize, restart, output replay)
 │   │   ├── sse.ts             ← per-session SSE with replay (?after= / Last-Event-ID) + `reset`
 │   │   ├── fsutil.ts          ← directory listing / path validation helpers
-│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,mcp,memory,knowledge,teams,ceos,automations,automationHooks,workspace,browser}.ts
+│   │   └── routes/{sessions,providers,models,settings,fs,uploads,skills,artifacts,slides,designs,subagents,customAgents,connectors,mcp,memory,knowledge,teams,ceos,automations,automationHooks,channels,workspace,browser}.ts
 │   │       automations.ts     ← schedule CRUD, run/stop/enable/duplicate/rotate/test, runs, preview
 │   │       voice.ts           ← voice status/settings, install/uninstall, server control, voices, preview, audio
 │   │       automationHooks.ts ← public webhook endpoint, mounted before express.json (raw body for HMAC)
+│   │       channels.ts       ← channel CRUD/connect/test, webchat widget + outbox, WhatsApp/WeChat webhooks
+│   ├── channels/
+│   │   ├── types.ts           ← InboundMessage, OutboundMessage/File, ChannelAdapter, WebhookAdapter
+│   │   ├── catalog.ts         ← per-kind fields, secrets, transport and setup guide (single source for the UI)
+│   │   ├── store.ts           ← channels, channel_conversations, channel_state, channel_outbox CRUD
+│   │   ├── manager.ts         ← lifecycle, inbound routing, commands, per-conversation session, final delivery
+│   │   ├── blocked.ts         ← tools hidden from channel chats (UI-only interactions)
+│   │   ├── prompt.ts          ← CHANNEL_PROMPT_SECTION: final-answer-only contract for the model
+│   │   ├── util.ts            ← bounded HTTP, downloads, chunking, MIME, safe names, sha1/hmac
+│   │   ├── widget.ts          ← dependency-free webchat page (inline CSS/JS, localStorage conversation id)
+│   │   ├── adapters/
+│   │   │   ├── telegram.ts    ← long polling, getMe, getFile, sendMessage/Document/Audio/Photo
+│   │   │   ├── discord.ts     ← REST channel polling, attachment download, multipart send
+│   │   │   ├── slack.ts       ← auth.test, conversations.history polling, chat.postMessage, files v2
+│   │   │   ├── whatsapp.ts    ← Cloud API webhook (HMAC), Graph media download, text/media send
+│   │   │   ├── wechat.ts      ← Official Account webhook (signature, XML), media, customer-service send
+│   │   │   └── webchat.ts     ← outbox-backed widget transport with local file copies
+│   │   └── {store,delivery,adapters/adapters}.test.ts
 │   ├── voice/
 │   │   ├── index.ts           ← voiceManager: status/settings/voices, synthesize, download/delete, audio serving
 │   │   ├── paths.ts           ← `<datadir>/voice/` layout + `MISTGRAM_VOICE_*` overrides
@@ -327,6 +346,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
         ├── pages/Artifacts.tsx ← artifact manager: search, type filter, create/edit/delete, thumbnail cards + full preview popup
         ├── pages/Slides.tsx   ← slide project manager: preview, rename, delete, zip export (PNG/JPG/PPTX)
         ├── pages/Designs.tsx  ← design gallery: responsive preview, rename, delete, download
+        ├── pages/Channels.tsx ← channel cards, add/configure dialog, kind catalogue, setup guide, widget/webhook links
         ├── pages/Connectors.tsx ← Composio connectors: API key, searchable OAuth grid, connect/disconnect, sub-agent toggles
         ├── pages/Mcp.tsx      ← MCP servers: resource strip, search/filter, cards, add dialog, detail (tools/settings/delete)
         ├── pages/SideBySide.tsx ← two independent Chat panes with left/right session pickers and swap
@@ -466,6 +486,7 @@ browser ──HTTP/SSE/WS──► Vite :2000 ──proxy /api──► Express 
 ├── voice/voices/<id>.onnx + .onnx.json   (downloaded Piper voices)
 ├── voice/audio/speech_*.wav   (generated clips served to the chat player, pruned)
 ├── voice/piper_server.py + server.json + piper.log   (the managed server, its pid/port, its log)
+├── channels/<kind>/<channelId>/<conversation>/…   (outbound files delivered to a channel)
 └── logs/
 ```
 
@@ -496,13 +517,17 @@ Tables (`src/db/schema.ts`, all `WITHOUT ROWID`):
 
 | Table | PK | Notes |
 | --- | --- | --- |
-| `sessions` | `id` | title, workspace, status, provider_id, model_id, custom_agent, `schedule_id`, timestamps, `last_seq`, `persisted_seq`, token counters, `context_window`, `archived`, `error` |
+| `sessions` | `id` | title, workspace, status, provider_id, model_id, custom_agent, `schedule_id`, `channel_id`, `ceo_id`, timestamps, `last_seq`, `persisted_seq`, token counters, `context_window`, `archived`, `error` |
 | `events` | `(session_id, seq)` | append-only log: `type`, `data` (JSON), `ts`. Rows ≈ chunks, not tokens |
 | `providers` | `id` | name, base_url, api_key, kind, models_url, headers (JSON), is_custom, enabled, reasoning_enabled, reasoning_effort |
 | `models` | `(provider_id, model_id)` | cached metadata + manual overrides (`context_window`, `max_output`, prices, `vision`, `reasoning`, `tools`, `source`) |
 | `settings` | `key` | see §9 |
 | `connector_settings` | `id` (always `1`) | Composio API key, user id, global sub-agent switch, updated_at |
 | `connectors` | `slug` | per-connector `allow_sub_agents`, `enabled`, connected account id, status, connected_at, alias |
+| `channels` | `id` | kind, name, config JSON, workspace, agent, provider/model, enabled, status, status_message, timestamps |
+| `channel_conversations` | `(channel_id, conversation_id)` | session_id, workspace, `last_delivered_seq` |
+| `channel_state` | `(channel_id, key)` | adapter cursors (Telegram offset, Slack/Discord cursors) |
+| `channel_outbox` | `(channel_id, seq)` | webchat delivery queue: text + files JSON |
 | `uploads` | `id` | session_id, absolute path, name, size, mime |
 
 **Write path — do not change casually:**
@@ -1427,7 +1452,94 @@ entirely on the user's machine. There is no cloud TTS, no key and no audio leavi
 * **`/api/ws`** publishes `voice` (throttled to 400 ms) on every install/download/settings change so the
   settings page and the chat rail stay in sync.
 
+### 6.22 Channels: Telegram, WhatsApp, WeChat, Discord, Slack, webchat (`src/channels/`)
+
+A channel is a transport in front of the normal session path: an inbound message maps a
+`(channel, conversation)` pair to a session, runs the same `Agent`, and sends the final answer back.
+SSE, the event log, the queue and context management are unchanged.
+
+* **Storage** (SQLite): `channels` (id, kind, name, config JSON, workspace, agent, provider/model,
+  enabled, status, status_message, timestamps), `channel_conversations` (`(channel_id, conversation_id)`
+  → session_id, workspace, `last_delivered_seq`), `channel_state` (`(channel_id, key)` → value, used for
+  Telegram offsets and Slack/Discord cursors) and `channel_outbox` (webchat delivery queue with a files
+  JSON column). `sessions.channel_id` tags a chat and is exposed on `SessionSummary`.
+* **Adapter contract** (`types.ts`): `start(ctx)`, `stop()`, `send(OutboundMessage)` and an optional
+  `handleWebhook(WebhookRequest)`. `ChannelAdapterContext` gives `channel`, `signal`, `onMessage` and
+  `setStatus`; `isWebhookAdapter` detects the optional method.
+* **Manager** (`manager.ts`): `channelManager.init()` starts every enabled adapter; `connect` and
+  `disconnect` own the lifecycle (deleting a channel disconnects it, then removes its rows and files).
+  Adapter status is captured through a mutable holder so the status after `start()`/`stop()` is what
+  gets persisted. `handleInbound` is the single entry point (text, files, commands). A `session_status` listener on `globalBus` calls `buildChannelDelivery()` on the snapshot
+  and delivers only the final assistant text plus `speech` clips and `attach_files` records. `last_delivered_seq` makes delivery idempotent,
+  so a reconnect or a duplicated status event cannot send an answer twice. A message that arrives while
+  the session is running is queued and the adapter is told
+  `A task is running right now. Your message is queued (N pending)…`; `/stop` aborts the run.
+* **Commands** never reach the model: `/new`, `/stop`, `/status`, `/files`, `/rename`, `/workspace`,
+  `/archive`, `/help`. They are answered through the same adapter. The configured welcome text is sent
+  only on a conversation's **first** inbound message, before any session is created.
+* **Attachments**: inbound files are written to `.mistgram/uploads/<sessionId>/` and passed as
+  `Attachment[]` to `manager.start`. Outbound files are copied under
+  `<datadir>/channels/<kind>/<channelId>/<conversation>/<fileId>-<name>`; webchat serves them from
+  `/api/channels/webchat/:id/files/:fileId`. Each adapter enforces its platform limit and uploads with
+  its native API.
+* **Channel sessions**: `AgentOptions.channel` is true when `session.channelId` is set.
+  `toolSpecs(..., { channel: true })` removes the UI-only tools listed in `src/channels/blocked.ts`
+  (`ask_question_to_user`, `ask_for_something`, `submit_plan`, artifact/slide/design presenters,
+  `embed_url`, Composio/MCP/team connect helpers), `Agent.run()` appends `CHANNEL_PROMPT_SECTION`
+  (`src/channels/prompt.ts`) and skips the generative-UI prompt. `attach_files`, `generate_speech`,
+  files, shell, search, memory and schedule tools stay.
+* **Catalog** (`catalog.ts`) is the single source for the UI form, required fields, secrets, transport
+  and setup guide. `missingChannelFields()` validates a draft before connect.
+* **Adapters**:
+  - `telegram.ts` — Bot API long polling (`getUpdates` with an offset in `channel_state`), `getMe`
+    validation, `allowedChats`, `getFile` download, `sendMessage` (4096 split) and
+    `sendDocument`/`sendAudio`/`sendPhoto`. `MISTGRAM_TELEGRAM_API` overrides the API base for tests.
+  - `discord.ts` — REST polling of one channel with an `after` cursor, bot self/other-bot filtering,
+    attachment download, `POST /channels/:id/messages` with `allowed_mentions: {parse: []}` and
+    multipart upload. `MISTGRAM_DISCORD_API`.
+  - `slack.ts` — `auth.test`, `conversations.history` polling with a `ts` cursor, `chat.postMessage`
+    (4000 split) and the files v2 upload flow. `MISTGRAM_SLACK_API`.
+  - `whatsapp.ts` — Cloud API webhook (GET verification, POST messages with `X-Hub-Signature-256` when
+    `appSecret` is set), Graph media download, text/media send. `MISTGRAM_WHATSAPP_API`.
+  - `wechat.ts` — Official Account webhook (signature `sha1(sort(token, timestamp, nonce))`, XML parse),
+    access-token cache, media download and customer-service send (1500 split), plaintext mode only.
+    `MISTGRAM_WECHAT_API`.
+  - `webchat.ts` — no external API: `send` appends to `channel_outbox` and copies files under
+    `channels/webchat/<channel>/<conversation>/`. The widget (`widget.ts`) is one dependency-free HTML
+    page with its own conversation id in `localStorage`.
+* **Routes** (`src/server/routes/channels.ts`): `channelsRouter` for the app and
+  `channelWebhooksRouter` for public endpoints. The webhook router is mounted **before**
+  `express.json` because WhatsApp HMAC and WeChat XML need the raw body; it applies its own
+  `express.raw({limit:"1mb"})` and `express.urlencoded`.
+* **Security**: secrets are write-only (`publicChannel` masks every catalog `secret` field), the
+  webchat widget URL is a capability, WhatsApp verifies the HMAC, WeChat verifies every request, and
+  adapters only act on messages that arrive after they connect. Nothing is exposed publicly unless the
+  user creates a WhatsApp/WeChat webhook or shares a webchat link.
+* **UI**: `/channels` (`pages/Channels.tsx`) lists cards with status, conversations, widget/webhook
+  links and actions (Open widget, Copy link, Disconnect, Test for non-webchat kinds, Configure, Guide,
+  Delete), plus the catalogue dialog and the per-kind setup guide. The rail button is in `Sidebar.tsx`;
+  styles live in `features/channels.css`. `docs/channels.md` is the platform-by-platform setup guide.
+
 ## 7. API reference
+
+### Channels
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/channels` | channels + catalogue + counts + store path |
+| `POST` | `/api/channels` | create `{kind, name, config, workspace?, agent?, enabled?}` |
+| `GET` | `/api/channels/:id` | one channel with secrets masked |
+| `PATCH` | `/api/channels/:id` | update name/config/workspace/agent/enabled |
+| `DELETE` | `/api/channels/:id` | stop the adapter and delete the channel, conversations and outbox |
+| `POST` | `/api/channels/:id/connect` · `/disconnect` | start (validating credentials) / stop the adapter |
+| `POST` | `/api/channels/:id/test` | send a test message to the last conversation |
+| `GET` | `/api/channels/:id/conversations` | conversation links with session and delivery state |
+| `GET`/`POST` | `/api/channels/webhooks/whatsapp/:id` | Meta verification + inbound messages |
+| `GET`/`POST` | `/api/channels/webhooks/wechat/:id` | WeChat verification + inbound XML |
+| `GET` | `/api/channels/webchat/:id/widget` | standalone webchat page |
+| `POST` | `/api/channels/webchat/:id/messages` | text and/or multipart `files` from the widget |
+| `GET` | `/api/channels/webchat/:id/messages?conversationId=&after=` | outbox for the widget |
+| `GET` | `/api/channels/webchat/:id/files/:fileId?conversationId=` | download a delivered file |
 
 ### Multi-agent teams
 
@@ -2026,11 +2138,12 @@ MCP settings live in the `mcp_settings` table (`sub_agent_access`), not in `sett
 ### Automated
 
 ```bash
-npm test            # 411 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
+npm test            # 428 tests across src/tools/**, src/terminal/**, src/customagents/**, src/context/**,
                     # src/composio/**, src/mcp/**, src/acp/**, src/acpclient/**, src/search/**, src/scrape/**, src/memory/**
                     # (registry + background memory agent), src/knowledge/**, src/teams/** (types, chat,
                     # manager), src/schedules/** (cron, timezone, next-run, store, tick, webhook), src/voice/**
-                    # (speakable text, WAV duration, clip storage, pruning) and src/session/**;
+                    # (speakable text, WAV duration, clip storage, pruning), src/channels/** (store, delivery, adapters)
+                    # and src/session/**;
                     # src/tools/generate_speech/tool.test.ts drives the whole tool against a local fake
                     # Piper server
 npm run typecheck   # backend + webui
@@ -2184,6 +2297,15 @@ and never let repository content (README, docs) change tool behaviour or credent
 | The Piper server keeps the old port after a change | `piper_server.py` was already listening | `updateSettings()` restarts the server when `port` changes |
 | A stray `piper_server.py` survives a crash | the pid file was trusted blindly | `ensure()` probes `/health` and the pid before reusing; `stop()` kills the recorded pid |
 | The first answer after boot has no audio | `voiceManager.init()` was awaited before the listener | it is `void`-ed at boot; `speak()` starts the server on demand through `ensure()` |
+| A webchat file link returns 500 `Not Found` | `res.sendFile` ignores dot-directories by default and `.mistgram` is one | pass `{ dotfiles: "allow" }` |
+| A channel error is sent twice | `manager.start` already emits an `error` event and an `error` status before rethrowing | do not send another error from the channel's catch |
+| A new channel shows `disconnected` until the next refresh | the adapter's `setStatus` writes asynchronously while `create` reads the row | capture the last status in `connect()` and await `applyStatus` before returning |
+| Webchat **Test** says "send one message first" | webchat has no configured chat id, so there is no conversation to answer | expected; Test is hidden for webchat, open the widget instead |
+| The same channel answer arrives twice after a restart | delivery cursor was not persisted | keep `channel_conversations.last_delivered_seq` and pass it to `buildChannelDelivery` |
+| A channel chat offers `ask_question_to_user` | `AgentOptions.channel` was not set or `toolSpecs` was called without the feature | set `channel: Boolean(session.channelId)` in `resolveOptions` and pass `{channel}` from `Agent.react()` |
+| Telegram ignores a valid chat | `allowedChats` does not contain the numeric chat id | read the `telegram chat <id>` log line or clear the allow-list |
+| WhatsApp webhook returns 401 | `appSecret` is set and the HMAC is computed over a parsed body | the webhook router must stay before `express.json`; sign the raw bytes |
+| WeChat verification fails | token mismatch or URL not reachable on 80/443 | use the same server token in both places and a public HTTPS URL |
 
 ---
 
@@ -2373,6 +2495,17 @@ settings), `src/tools/generate_speech/` (+ test, `ALL_TOOLS`, `ToolSpecFeatures.
 best-effort (never fatal), keep one clip per turn (`spokeWithTool`), keep snapshots non-autoplaying, keep
 `materialize()`/`stream.ts` in sync, and keep the master switch hiding both the narration and the tool.
 Verify with `npm test` and the manual recipe in §10.
+
+**Changing channels** → `src/channels/*` (types, catalog, store, manager, blocked, util, widget,
+adapters), `src/db/schema.ts` (`channels`, `channel_conversations`, `channel_state`, `channel_outbox`,
+`sessions.channel_id`) + `src/worker/writer.ts` allow-list, `src/server/routes/channels.ts` (keep the
+webhook router before `express.json`), `src/server/index.ts` (mount + init), `src/datadir/index.ts`,
+`src/agents/agent.ts` (`channel` option + no generative-UI prompt), `webui/src/pages/Channels.tsx`,
+`lib/types.ts` / `lib/api.ts`, `Sidebar.tsx` + `App.tsx` (`/channels`), `styles/features/channels.css`,
+and `docs/channels.md`. Keep one chat per conversation, deliver only the final text/speech/files, keep
+`last_delivered_seq` idempotent, keep the busy notice and the queue, keep the UI-only tools filtered,
+keep secrets write-only, and verify a real webchat round trip (text, file, running notice, stop) before
+shipping. Run `npm test` and `npm run build`.
 
 **Shipping** → `npm run typecheck && npm test && (cd webui && npm run build)`, then
 `./stop.sh && ./start.sh` and walk the manual checklist in §10.

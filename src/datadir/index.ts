@@ -24,6 +24,7 @@ export const datadir = {
   artifacts: join(DATA_DIR, "artifacts"),
   artifactsFile: join(DATA_DIR, "artifacts", "artifacts.json"),
   attachedFiles: join(DATA_DIR, "attached-files"),
+  channels: join(DATA_DIR, "channels"),
   memory: join(DATA_DIR, "memory"),
   memoryFile: join(DATA_DIR, "memory", "memory.json"),
   knowledge: join(DATA_DIR, "knowledge"),

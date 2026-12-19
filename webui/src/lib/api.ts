@@ -73,6 +73,9 @@ import type {
   DownloadedVoice,
   SpeechClip,
   WorkspaceListing,
+  ChannelDraft,
+  ChannelView,
+  ChannelsResponse,
 } from "./types.ts";
 
 const BASE = "/api";
@@ -541,6 +544,21 @@ export const api = {
     request<KnowledgeResponse & { deleted: boolean }>(`/knowledge/${encodeURIComponent(id)}`, { method: "DELETE" }),
   knowledgeFile: (id: string, file: string) =>
     request<KnowledgeFileDetail>(`/knowledge/${encodeURIComponent(id)}/file?file=${encodeURIComponent(file)}`),
+
+  channels: () => request<ChannelsResponse>("/channels"),
+  createChannel: (body: ChannelDraft) =>
+    request<{ channel: ChannelView; error: string | null }>("/channels", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateChannel: (id: string, body: Partial<ChannelDraft>) =>
+    request<{ channel: ChannelView }>(`/channels/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteChannel: (id: string) => request<{ ok: boolean }>(`/channels/${id}`, { method: "DELETE" }),
+  connectChannel: (id: string) =>
+    request<{ channel: ChannelView }>(`/channels/${id}/connect`, { method: "POST" }),
+  disconnectChannel: (id: string) =>
+    request<{ channel: ChannelView }>(`/channels/${id}/disconnect`, { method: "POST" }),
+  testChannel: (id: string) => request<{ ok: boolean }>(`/channels/${id}/test`, { method: "POST" }),
 
   automations: () => request<AutomationsResponse>("/automations"),
   automation: (id: string) =>

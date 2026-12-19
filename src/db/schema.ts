@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   team_id TEXT,
   ceo_id TEXT,
   schedule_id TEXT,
+  channel_id TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   last_seq INTEGER NOT NULL DEFAULT 0,
@@ -99,6 +100,49 @@ CREATE TABLE IF NOT EXISTS uploads (
 ) WITHOUT ROWID;
 
 CREATE INDEX IF NOT EXISTS idx_uploads_session ON uploads(session_id);
+
+CREATE TABLE IF NOT EXISTS channels (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  config TEXT NOT NULL DEFAULT '{}',
+  workspace TEXT,
+  agent TEXT,
+  provider_id TEXT,
+  model_id TEXT,
+  status TEXT NOT NULL DEFAULT 'disconnected',
+  status_message TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS channel_conversations (
+  channel_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  workspace TEXT,
+  last_delivered_seq INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (channel_id, conversation_id)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS channel_state (
+  channel_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  value TEXT NOT NULL,
+  PRIMARY KEY (channel_id, key)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS channel_outbox (
+  channel_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  files TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (channel_id, conversation_id, seq)
+) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS sub_agent_runs (
   id TEXT PRIMARY KEY,

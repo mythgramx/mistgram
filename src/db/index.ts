@@ -84,6 +84,9 @@ async function migrate(conn: SqliteDb): Promise<void> {
   if (!sessionColumns.some((column) => column.name === "schedule_id")) {
     await conn.exec("ALTER TABLE sessions ADD COLUMN schedule_id TEXT");
   }
+  if (!sessionColumns.some((column) => column.name === "channel_id")) {
+    await conn.exec("ALTER TABLE sessions ADD COLUMN channel_id TEXT");
+  }
 
   // The global max-tokens setting was replaced by each model's output limit.
   await conn.exec("DELETE FROM settings WHERE key = 'max_tokens'");

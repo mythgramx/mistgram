@@ -86,6 +86,7 @@
 @import "./features/browser.css";
 @import "./features/plan-review.css";
 @import "./features/connectors.css";
+@import "./features/channels.css";
 
 /* MCP servers */
 @import "./features/mcp.css";

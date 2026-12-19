@@ -15,6 +15,7 @@ import { ArtifactsPage } from "./pages/Artifacts.tsx";
 import { SlidesPage } from "./pages/Slides.tsx";
 import { DesignsPage } from "./pages/Designs.tsx";
 import { ConnectorsPage } from "./pages/Connectors.tsx";
+import { ChannelsPage } from "./pages/Channels.tsx";
 import { McpPage } from "./pages/Mcp.tsx";
 import { MemoryPage } from "./pages/Memory.tsx";
 import { KnowledgePage } from "./pages/Knowledge.tsx";
@@ -146,6 +147,7 @@ function Shell() {
         <Route path="/artifacts" element={<ArtifactsPage />} />
         <Route path="/slides" element={<SlidesPage />} />
         <Route path="/designs" element={<DesignsPage />} />
+        <Route path="/channels" element={<ChannelsPage />} />
         <Route path="/connectors" element={<ConnectorsPage />} />
         <Route path="/mcp" element={<McpPage />} />
         <Route path="/memory" element={<MemoryPage />} />

@@ -474,6 +474,27 @@ Open **Automations** in the rail to create, edit, pause, run and delete schedule
   invalidates the old webhook URL. A run limit (minutes) aborts a runaway chat, and a failed run keeps
   its error on the card and in the history.
 
+### Channels (Telegram, WhatsApp, WeChat, Discord, Slack, webchat)
+
+Open **Channels** in the rail to reach the agent from a phone or another app. Each conversation gets
+its own chat, and the channel only carries the final answer, generated voice and attached files.
+
+- **Telegram** — long polling with a BotFather token. No public URL. Optional allowed-chat list.
+- **Discord** — REST polling with a bot token and channel ID (enable Message Content Intent).
+- **Slack** — Web API polling with a bot token and channel ID (invite the bot).
+- **WhatsApp** — Cloud API webhook: phone number ID, access token, verify token and an HTTPS URL.
+- **WeChat** — Official Account webhook: AppID, AppSecret, server token and a public URL.
+- **Webchat** — a built-in widget page you can share or embed; no account or token.
+
+Files sent on a channel are downloaded and attached to the chat; files the agent attaches and the
+speech it generates are uploaded back. If a task is already running, the channel replies that it is
+busy and queues the message; `/stop`, `/status`, `/new`, `/files`, `/rename`, `/workspace`,
+`/archive` and `/help` work on every channel. Channel chats hide tools that need the Mistgram UI
+(questions, plans, artifact/slide/design presenters) but keep files, shell, search, memory,
+scheduling and voice.
+
+See [docs/channels.md](docs/channels.md) for platform-by-platform setup, limits and troubleshooting.
+
 ### Sessions
 
 - A new chat creates a 30-character session id (`[a-z0-9]`, `crypto.randomBytes`, no modulo bias) and

@@ -12,6 +12,7 @@ export interface SessionRow {
   team_id?: string | null;
   ceo_id?: string | null;
   schedule_id?: string | null;
+  channel_id?: string | null;
   created_at: number;
   updated_at: number;
   last_seq: number;
@@ -170,12 +171,13 @@ export const repo = {
     modelId: string | null;
     customAgent?: string | null;
     scheduleId?: string | null;
+    channelId?: string | null;
     contextWindow: number | null;
   }) {
     const now = Date.now();
     await db.exec(
-      `INSERT INTO sessions(id,title,workspace,status,provider_id,model_id,custom_agent,schedule_id,created_at,updated_at,last_seq,persisted_seq,context_window)
-       VALUES (?,?,?,?,?,?,?,?,?,?,0,0,?)`,
+      `INSERT INTO sessions(id,title,workspace,status,provider_id,model_id,custom_agent,schedule_id,channel_id,created_at,updated_at,last_seq,persisted_seq,context_window)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,0,0,?)`,
       [
         row.id,
         row.title,
@@ -185,6 +187,7 @@ export const repo = {
         row.modelId,
         row.customAgent ?? null,
         row.scheduleId ?? null,
+        row.channelId ?? null,
         now,
         now,
         row.contextWindow,
@@ -228,6 +231,7 @@ export const repo = {
       { sql: "DELETE FROM team_agent_chats WHERE chat_id = ?", params: [id] },
       { sql: "DELETE FROM team_chats WHERE id = ?", params: [id] },
       { sql: "DELETE FROM ceo_chats WHERE id = ?", params: [id] },
+      { sql: "DELETE FROM channel_conversations WHERE session_id = ?", params: [id] },
       { sql: "DELETE FROM sessions WHERE id = ?", params: [id] },
     ]);
   },

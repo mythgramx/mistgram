@@ -4,7 +4,7 @@ import type { SessionSummary, SettingsResponse } from "../lib/types.ts";
 import { api } from "../lib/api.ts";
 import { useResizable, SIDEBAR_WIDTH_DEFAULTS, SIDEBAR_WIDTH_KEYS } from "../lib/useResizable.ts";
 import { ChatMenu } from "./ChatMenu.tsx";
-import { Archive, BookOpen, Bot, Boxes, Brain, CalendarClock, Ellipsis, House, MessageSquare, Palette, PanelLeft, Pin, Plug, Plus, Presentation, Settings, Sparkles, UserRound, Users, X } from "lucide-react";
+import { Archive, BookOpen, Bot, Boxes, Brain, CalendarClock, Ellipsis, House, MessageSquare, MessagesSquare, Palette, PanelLeft, Pin, Plug, Plus, Presentation, Settings, Sparkles, UserRound, Users, X } from "lucide-react";
 import { McpIcon } from "./McpIcon.tsx";
 import { Logo } from "./Logo.tsx";
 
@@ -219,6 +219,12 @@ export function Sidebar({ sessions, settings, open, onOpenChange, onNewChat, onO
     navigate("/designs");
   };
 
+  const openChannels = () => {
+    setOpen(false);
+    setChatMenu(null);
+    navigate("/channels");
+  };
+
   const openConnectors = () => {
     setOpen(false);
     setChatMenu(null);
@@ -248,7 +254,9 @@ export function Sidebar({ sessions, settings, open, onOpenChange, onNewChat, onO
         tabIndex={0}
         title={session.title}
       >
-        {session.scheduleId ? (
+        {session.channelId ? (
+          <MessagesSquare size={17} className="session-icon" />
+        ) : session.scheduleId ? (
           <CalendarClock size={17} className="session-icon" />
         ) : (
           <MessageSquare size={17} className="session-icon" />
@@ -391,6 +399,14 @@ export function Sidebar({ sessions, settings, open, onOpenChange, onNewChat, onO
           <Palette size={19} />
         </button>
         <button
+          className={`rail-btn${location.pathname === "/channels" ? " active" : ""}`}
+          data-label="Channels"
+          aria-label="Channels"
+          onClick={openChannels}
+        >
+          <MessagesSquare size={19} />
+        </button>
+        <button
           className={`rail-btn${location.pathname === "/connectors" ? " active" : ""}`}
           data-label="Connectors"
           aria-label="Connectors"
@@ -477,6 +493,9 @@ export function Sidebar({ sessions, settings, open, onOpenChange, onNewChat, onO
         </button>
         <button className={`sidebar-action${location.pathname === "/designs" ? " active" : ""}`} onClick={openDesigns}>
           <Palette size={19} /> Design
+        </button>
+        <button className={`sidebar-action${location.pathname === "/channels" ? " active" : ""}`} onClick={openChannels}>
+          <MessagesSquare size={19} /> Channels
         </button>
         <button className={`sidebar-action${location.pathname === "/connectors" ? " active" : ""}`} onClick={openConnectors}>
           <Plug size={19} /> Connectors

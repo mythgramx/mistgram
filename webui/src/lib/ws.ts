@@ -13,7 +13,8 @@ export interface GlobalWsEvent {
     | "team_chat"
     | "mcp"
     | "schedule"
-    | "schedule_run";
+    | "schedule_run"
+    | "channel";
   sessionId?: string;
   status?: string;
   title?: string;

@@ -233,6 +233,7 @@ export interface SessionSummary {
   customAgent: string | null;
   teamId?: string | null;
   scheduleId?: string | null;
+  channelId?: string | null;
   createdAt: number;
   updatedAt: number;
   totalTokens: number;
@@ -1293,4 +1294,74 @@ export interface VoiceResponse {
     source: "network" | "cache" | "empty";
     error: string | null;
   };
+}
+
+// ---- channels ----------------------------------------------------------
+
+export type ChannelKind = "telegram" | "whatsapp" | "wechat" | "discord" | "slack" | "webchat";
+export type ChannelStatus = "disconnected" | "connecting" | "connected" | "error";
+
+export interface ChannelField {
+  key: string;
+  label: string;
+  placeholder?: string;
+  help?: string;
+  secret?: boolean;
+  required?: boolean;
+  multiline?: boolean;
+  defaultValue?: string;
+}
+
+export interface ChannelGuideStep {
+  title: string;
+  body: string;
+  link?: string;
+}
+
+export interface ChannelCatalogEntry {
+  kind: ChannelKind;
+  label: string;
+  tagline: string;
+  transport: string;
+  docs: string;
+  fields: ChannelField[];
+  guide: ChannelGuideStep[];
+}
+
+export interface ChannelView {
+  id: string;
+  kind: ChannelKind;
+  name: string;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  secretFields: string[];
+  workspace: string | null;
+  agent: string | null;
+  providerId: string | null;
+  modelId: string | null;
+  status: ChannelStatus;
+  statusMessage: string | null;
+  createdAt: number;
+  updatedAt: number;
+  conversations: number;
+  connected: boolean;
+  webhookUrl: string | null;
+  webchatUrl: string | null;
+}
+
+export interface ChannelsResponse {
+  channels: ChannelView[];
+  catalog: ChannelCatalogEntry[];
+  counts: { total: number; enabled: number; connected: number };
+}
+
+export interface ChannelDraft {
+  kind: ChannelKind;
+  name: string;
+  config: Record<string, unknown>;
+  workspace?: string | null;
+  agent?: string | null;
+  providerId?: string | null;
+  modelId?: string | null;
+  enabled?: boolean;
 }

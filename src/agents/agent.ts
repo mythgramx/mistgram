@@ -17,6 +17,7 @@ import { generativeUiSection } from "../generativeui/index.ts";
 import { datadir } from "../datadir/index.ts";
 import type { TeamToolRuntime } from "../teams/types.ts";
 import { teamSection } from "../teams/prompt.ts";
+import { CHANNEL_PROMPT_SECTION } from "../channels/prompt.ts";
 
 const log = createLogger("agent");
 
@@ -64,6 +65,8 @@ export interface AgentOptions {
   parentKind?: "chat" | "team";
   /** Present only for a multi-agent team agent; exposes the three team tools. */
   team?: TeamToolRuntime;
+  /** Set for a chat owned by a messaging channel: hides in-app tools and the generated-UI prompt. */
+  channel?: boolean;
   /**
    * Read each finished answer aloud with the local Piper voice. Team agents turn this off: a
    * member's report is an internal message, not something to speak to the user.
@@ -199,9 +202,11 @@ export class Agent {
       : renderSystemPrompt(await loadSystemPrompt(), session.workspace, memoryEnabled);
     // Generative UI is a capability, not a persona: appended last so a custom agent's prompt
     // still leads, and dropped entirely when the setting is off.
-    const uiSection = await generativeUiSection().catch(() => null);
+    // A channel has no renderer, so the generated-UI prompt would only invite unusable answers.
+    const uiSection = this.opts.channel ? null : await generativeUiSection().catch(() => null);
     const team = this.opts.team ? await teamSection(this.opts.team).catch(() => null) : null;
-    const system = [base, team, uiSection].filter(Boolean).join("\n\n");
+    const channelSection = this.opts.channel ? CHANNEL_PROMPT_SECTION : null;
+    const system = [base, team, channelSection, uiSection].filter(Boolean).join("\n\n");
     if (!session.contextWindow && this.opts.model.contextWindow) {
       session.contextWindow = this.opts.model.contextWindow;
     }
@@ -226,7 +231,7 @@ export class Agent {
         this.opts.allowedTools ?? undefined,
         undefined,
         undefined,
-        { memory: memoryEnabled, team: Boolean(this.opts.team), speech: speechReady },
+        { memory: memoryEnabled, team: Boolean(this.opts.team), speech: speechReady, channel: Boolean(this.opts.channel) },
       );
       const toolsTokens = Math.ceil(JSON.stringify(tools).length / 4);
 

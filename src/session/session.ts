@@ -41,6 +41,8 @@ export class AgentSession {
   teamId: string | null;
   /** Set when an automation started this chat. */
   scheduleId: string | null;
+  /** Set when a channel conversation owns this chat. */
+  channelId: string | null;
   contextWindow: number | null;
   archived: boolean;
   createdAt: number;
@@ -78,6 +80,7 @@ export class AgentSession {
     this.customAgent = row.custom_agent ?? null;
     this.teamId = row.team_id ?? null;
     this.scheduleId = row.schedule_id ?? null;
+    this.channelId = row.channel_id ?? null;
     this.contextWindow = row.context_window;
     this.archived = row.archived === 1;
     this.createdAt = row.created_at;
@@ -373,6 +376,7 @@ export class AgentSession {
       customAgent: this.customAgent,
       teamId: this.teamId,
       scheduleId: this.scheduleId,
+      channelId: this.channelId,
       contextWindow: this.contextWindow,
       archived: this.archived,
       createdAt: this.createdAt,
